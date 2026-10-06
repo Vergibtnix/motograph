@@ -1,0 +1,92 @@
+﻿<!DOCTYPE html>
+<html lang='de'>
+<head>
+    <meta charset='UTF-8'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+    <title>Motograph - GPX</title>
+    <link rel='stylesheet' href='/app/styles.css'>
+</head>
+<body data-page='gpx'>
+<header class='topbar'>
+    <div class='brand'>
+        <span class='brand-dot' aria-hidden='true'></span>
+        <div>
+            <h1>Motograph</h1>
+            <p class='subtitle'>Dein lokales Cockpit fuer Motorradtouren</p>
+        </div>
+    </div>
+    <nav class='topbar-tabs' aria-label='Hauptnavigation'>
+        <a class='topbar-tab' href='/app/index.html' data-page='dashboard'>Dashboard</a>
+        <a class='topbar-tab' href='/app/map.html' data-page='map'>Karte</a>
+        <a class='topbar-tab' href='/app/routes.html' data-page='routes'>Routen</a>
+        <a class='topbar-tab' href='/app/users.html' data-page='users'>Benutzer</a>
+        <a class='topbar-tab active' href='/app/gpx.html' data-page='gpx'>GPX</a>
+    </nav>
+    <div class='top-actions'><span class='badge'>No Login Mode</span></div>
+</header>
+
+<section class='hero hero--inner reveal'>
+    <div class='hero-copy'>
+        <p class='stage-kicker'>GPX</p>
+        <h2>GPX-Dateien erst im Fokus sehen, dann unten direkt damit arbeiten.</h2>
+        <p>Der obere Bereich zeigt wieder das Bild und die Einleitung – der eigentliche GPX-Content beginnt erst nach dem Scrollen auf voller Flaeche.</p>
+        <div class='hero-actions'>
+            <button class='nav-btn primary' data-scroll-to='app-stage' type='button'>Zum GPX Bereich</button>
+            <a class='nav-btn' href='/app/map.html'>Zur Karte</a>
+        </div>
+    </div>
+
+    <div class='hero-panel'>
+        <article class='hero-preview-card'>
+            <span class='mini-kicker'>Import</span>
+            <strong>Lade Dateien hoch, pruefe Tracks und verbinde importierte Touren mit deinem Cockpit.</strong>
+        </article>
+    </div>
+
+    <button class='scroll-hint' type='button' data-scroll-to='app-stage' aria-label='Zum GPX-Inhalt scrollen'>
+        <span>Runterscrollen</span>
+        <span class='scroll-hint__arrow' aria-hidden='true'>↓</span>
+    </button>
+</section>
+
+<main class='app-stage'>
+    <section class='stage-header'>
+        <p class='stage-kicker'>GPX</p>
+        <h3>GPX-Dateien hochladen und Track-Details direkt ansehen.</h3>
+        <p>Hier pruefst du Dateieingang und kannst einzelne Tracks schnell laden.</p>
+    </section>
+    <div class='layout'>
+        <aside class='sidebar card'>
+            <h3>Konzept</h3>
+            <p>Nutze GPX-Dateien als Basis fuer importierte Touren und Track-Analysen.</p>
+            <p id='global-status' class='status' role='status' aria-live='polite'>Bereit.</p>
+            <ul>
+                <li>GPX-Datei hochladen</li>
+                <li>Track per ID laden</li>
+                <li>Antwort aus dem Backend anzeigen</li>
+            </ul>
+        </aside>
+        <section class='content'>
+            <section id='view-gpx' class='card view'>
+                <h2>GPX Bereich</h2>
+                <p>Upload prueft aktuell nur Dateieingang und liefert eine Meldung aus dem Backend zurueck.</p>
+                <form id='gpx-upload-form' class='form-grid'>
+                    <label>GPX-Datei
+                        <input type='file' id='gpx-file' accept='.gpx' required>
+                    </label>
+                    <button type='submit' class='primary'>Datei hochladen</button>
+                </form>
+                <form id='track-form' class='form-grid narrow'>
+                    <label>Track-ID fuer Detailansicht
+                        <input type='number' id='track-id' min='1' required>
+                    </label>
+                    <button type='submit'>Track laden</button>
+                </form>
+                <pre id='gpx-output' class='output'>Noch keine Antwort.</pre>
+            </section>
+        </section>
+    </div>
+</main>
+<script src='/app/app.js' defer></script>
+</body>
+</html>

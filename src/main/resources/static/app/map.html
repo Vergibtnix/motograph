@@ -1,0 +1,76 @@
+﻿<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Motograph – Karte</title>
+    <link rel="stylesheet" href="/app/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+</head>
+<body data-page="map">
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+            <h1>Motograph</h1>
+            <p class="subtitle">Dein lokales Cockpit fuer Motorradtouren</p>
+        </div>
+    </div>
+    <nav class="topbar-tabs" aria-label="Hauptnavigation">
+        <a class="topbar-tab" href="/app/index.html" data-page="dashboard">Dashboard</a>
+        <a class="topbar-tab active" href="/app/map.html" data-page="map">Karte</a>
+        <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
+        <a class="topbar-tab" href="/app/users.html" data-page="users">Benutzer</a>
+        <a class="topbar-tab" href="/app/gpx.html" data-page="gpx">GPX</a>
+    </nav>
+    <div class="top-actions"><span class="badge">No Login Mode</span></div>
+</header>
+<main class="app-stage">
+    <section class="stage-header">
+        <p class="stage-kicker">Karte</p>
+        <h3>Calimoto-inspirierte Tourenplanung mit Karte, Suche und Zwischenzielen.</h3>
+        <p>Suche einen Ort, setze Zwischenziele per Klick und lass dir deine Tour direkt auf der Karte anzeigen.</p>
+    </section>
+    <section class="card map-view">
+        <div class="map-view__header">
+            <div>
+                <p class="stage-kicker">Tourenplaner</p>
+                <h2>Deine Karte fuer Routen und Orientierung</h2>
+                <p>Die Karte ist bewusst klar gehalten, damit du Ziele, Zwischenstopps und deinen Standort schnell erkennst.</p>
+            </div>
+            <div class="map-view__stats">
+                <article><span>Streckenpunkte</span><strong id="map-points">0</strong></article>
+                <article><span>Routenlaenge</span><strong id="map-distance">0.0 km</strong></article>
+            </div>
+        </div>
+        <div class="map-shell">
+            <div id="tour-map" class="tour-map" aria-label="Motograph Karte"></div>
+            <aside class="map-panel">
+                <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
+                <form id="map-search-form" class="map-search">
+                    <label>Ort oder Adresse
+                        <input type="search" id="map-search-input" placeholder="z.B. Muenchen, Alpenpass, Tegernsee">
+                    </label>
+                    <div class="map-actions">
+                        <button type="submit" class="primary">Suchen</button>
+                        <button type="button" id="map-locate">Standort</button>
+                        <button type="button" id="map-reset">Zuruecksetzen</button>
+                    </div>
+                </form>
+                <section class="map-hints">
+                    <h3>Planung</h3>
+                    <p>Klicke auf die Karte, um Zwischenziele zu setzen. Die Linie und Distanz aktualisieren sich sofort.</p>
+                    <ul>
+                        <li>Ein Klick = Zwischenziel</li>
+                        <li>Mehrfaches Klicken = Tourkette</li>
+                        <li>„Standort“ nutzt den Browser-GPS-Zugriff</li>
+                    </ul>
+                </section>
+            </aside>
+        </div>
+    </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<script src="/app/app.js" defer></script>
+</body>
+</html>

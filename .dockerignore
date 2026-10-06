@@ -1,0 +1,8 @@
+.git
+.idea
+target
+build
+out
+*.log
+Dockerfile*
+docker-compose*.yml
