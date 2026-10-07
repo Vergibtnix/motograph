@@ -26,9 +26,9 @@ body {
     font-family: "Segoe UI", Arial, sans-serif;
     color: var(--text);
     background:
-        linear-gradient(180deg, rgba(15, 23, 42, 0.34), rgba(15, 23, 42, 0.16)),
-        linear-gradient(180deg, rgba(15, 23, 42, 0.08), rgba(15, 23, 42, 0.18)),
-        url("assets/hero/moho_header.jpg") center center / cover fixed no-repeat;
+            linear-gradient(180deg, rgba(15, 23, 42, 0.34), rgba(15, 23, 42, 0.16)),
+            linear-gradient(180deg, rgba(15, 23, 42, 0.08), rgba(15, 23, 42, 0.18)),
+            url("assets/hero/moho_header.jpg") center center / cover fixed no-repeat;
 }
 
 .topbar {
@@ -590,9 +590,9 @@ html.js-enabled .reveal.is-visible {
 body {
     color: #f8fafc;
     background:
-        linear-gradient(180deg, rgba(2, 6, 23, 0.14), rgba(2, 6, 23, 0.22)),
-        linear-gradient(180deg, rgba(15, 23, 42, 0.03), rgba(15, 23, 42, 0.08)),
-        url("assets/hero/moho_header.jpg") center center / cover fixed no-repeat;
+            linear-gradient(180deg, rgba(2, 6, 23, 0.14), rgba(2, 6, 23, 0.22)),
+            linear-gradient(180deg, rgba(15, 23, 42, 0.03), rgba(15, 23, 42, 0.08)),
+            url("assets/hero/moho_header.jpg") center center / cover fixed no-repeat;
 }
 
 .hero {
@@ -607,8 +607,8 @@ body {
     border: none;
     border-bottom: 1px solid rgba(148, 163, 184, 0.18);
     background:
-        linear-gradient(180deg, rgba(2, 6, 23, 0.04), rgba(2, 6, 23, 0.12)),
-        linear-gradient(102deg, rgba(2, 6, 23, 0.04) 8%, rgba(2, 6, 23, 0.02) 48%, rgba(2, 6, 23, 0.01) 72%);
+            linear-gradient(180deg, rgba(2, 6, 23, 0.04), rgba(2, 6, 23, 0.12)),
+            linear-gradient(102deg, rgba(2, 6, 23, 0.04) 8%, rgba(2, 6, 23, 0.02) 48%, rgba(2, 6, 23, 0.01) 72%);
     color: #f8fafc;
     backdrop-filter: blur(1px) saturate(105%);
 }
@@ -623,7 +623,7 @@ body {
     position: absolute;
     inset: 0;
     background: radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.005), transparent 42%),
-        radial-gradient(circle at 85% 18%, rgba(14, 165, 233, 0.01), transparent 28%);
+    radial-gradient(circle at 85% 18%, rgba(14, 165, 233, 0.01), transparent 28%);
     pointer-events: none;
 }
 
@@ -1057,3 +1057,59 @@ tbody tr:hover {
     }
 }
 
+/* ===================== Tourenplaner (Start / Ziel / Zwischenstopps) ===================== */
+
+.map-view__stats { grid-template-columns: repeat(3, minmax(110px, 1fr)); }
+
+.stops-list { display: grid; gap: 0.5rem; }
+
+.stop-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    background: rgba(15, 23, 42, 0.5);
+}
+.stop-row.dragging { opacity: 0.4; }
+.stop-row.drag-over { border-color: #38bdf8; }
+
+.stop-handle { cursor: grab; color: #94a3b8; user-select: none; padding: 0 0.25rem; }
+
+.stop-badge {
+    flex: 0 0 auto;
+    width: 1.7rem;
+    height: 1.7rem;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 0.8rem;
+    color: #fff;
+    background: #0ea5e9;
+}
+.stop-row[data-role="start"] .stop-badge { background: #22c55e; }
+.stop-row[data-role="end"] .stop-badge { background: #ef4444; }
+
+.stop-input { flex: 1 1 auto; min-width: 0; }
+.stop-remove { padding: 0.3rem 0.55rem; }
+.stop-remove:disabled { opacity: 0.3; cursor: not-allowed; }
+.stop-add { border-style: dashed; }
+.map-hint { margin: 0; font-size: 0.85rem; color: #94a3b8; }
+
+.stop-marker {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 0.85rem;
+    color: #fff;
+    background: #0ea5e9;
+    border: 2px solid #fff;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+.stop-marker.start { background: #22c55e; }
+.stop-marker.end { background: #ef4444; }
