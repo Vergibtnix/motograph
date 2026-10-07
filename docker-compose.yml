@@ -27,7 +27,7 @@ services:
       POSTGRES_PASSWORD: motograph
       POSTGRES_DB: motograph
     ports:
-      - "55432:5432"
+      - "15432:5432"
     volumes:
       - motograph-db-data:/var/lib/postgresql/data
     networks:
