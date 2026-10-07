@@ -25,12 +25,14 @@
     </nav>
     <div class="top-actions"><span class="badge">No Login Mode</span></div>
 </header>
+
 <main class="app-stage">
     <section class="stage-header">
         <p class="stage-kicker">Karte</p>
         <h3>Calimoto-inspirierte Tourenplanung mit Karte, Suche und Zwischenzielen.</h3>
         <p>Suche einen Ort, setze Zwischenziele per Klick und lass dir deine Tour direkt auf der Karte anzeigen.</p>
     </section>
+
     <section class="card map-view">
         <div class="map-view__header">
             <div>
@@ -41,35 +43,40 @@
             <div class="map-view__stats">
                 <article><span>Streckenpunkte</span><strong id="map-points">0</strong></article>
                 <article><span>Routenlaenge</span><strong id="map-distance">0.0 km</strong></article>
+                <article><span>Dauer</span><strong id="map-duration">-</strong></article>
             </div>
         </div>
+
         <div class="map-shell">
             <div id="tour-map" class="tour-map" aria-label="Motograph Karte"></div>
+
             <aside class="map-panel">
                 <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
-                <form id="map-search-form" class="map-search">
-                    <label>Ort oder Adresse
-                        <input type="search" id="map-search-input" placeholder="z.B. Muenchen, Alpenpass, Tegernsee">
-                    </label>
-                    <div class="map-actions">
-                        <button type="submit" class="primary">Suchen</button>
-                        <button type="button" id="map-locate">Standort</button>
-                        <button type="button" id="map-reset">Zuruecksetzen</button>
-                    </div>
-                </form>
-                <section class="map-hints">
-                    <h3>Planung</h3>
-                    <p>Klicke auf die Karte, um Zwischenziele zu setzen. Die Linie und Distanz aktualisieren sich sofort.</p>
-                    <ul>
-                        <li>Ein Klick = Zwischenziel</li>
-                        <li>Mehrfaches Klicken = Tourkette</li>
-                        <li>„Standort“ nutzt den Browser-GPS-Zugriff</li>
-                    </ul>
-                </section>
+
+                <div id="stops-list" class="stops-list"></div>
+                <button type="button" id="stop-add" class="stop-add">+ Zwischenstopp hinzufügen</button>
+
+                <p class="map-hint">
+                    Tipp: Tippe eine Adresse ein und drücke Enter, oder klicke auf die Karte.
+                    Mit ⋮⋮ sortierst du die Punkte, Marker kannst du verschieben.
+                </p>
+
+                <label>Routenname
+                    <input type="text" id="route-save-name" placeholder="z.B. Wochenendrunde Tegernsee">
+                </label>
+
+                <div class="map-actions">
+                    <button type="button" id="route-save" class="primary" disabled>Speichern</button>
+                    <button type="button" id="map-locate">Standort</button>
+                    <button type="button" id="map-reset">Entfernen</button>
+                </div>
+
+                <a href="/app/routes.html" class="ghost-btn">Gespeicherte Routen ansehen</a>
             </aside>
         </div>
     </section>
 </main>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="/app/app.js" defer></script>
 </body>

@@ -1,18 +1,6 @@
 const state = {
     users: [],
-    routes: [],
-    map: {
-        instance: null,
-        currentLocation: null,
-        destination: null,
-        waypoints: [],
-        currentMarker: null,
-        destinationMarker: null,
-        waypointMarkers: [],
-        routeLine: null,
-        defaultCenter: [47.4, 11.3],
-        defaultZoom: 8
-    }
+    routes: []
 };
 
 const views = ["dashboard", "map", "users", "routes", "gpx"];
@@ -39,232 +27,479 @@ function toFixedNumber(value, decimals = 1) {
     return value.toFixed(decimals);
 }
 
-function haversineDistanceKm(a, b) {
-    const toRadians = (value) => (value * Math.PI) / 180;
-    const radius = 6371;
-    const lat1 = toRadians(a.lat);
-    const lat2 = toRadians(b.lat);
-    const deltaLat = toRadians(b.lat - a.lat);
-    const deltaLng = toRadians(b.lng - a.lng);
-    const sinLat = Math.sin(deltaLat / 2);
-    const sinLng = Math.sin(deltaLng / 2);
-    const h = sinLat * sinLat + Math.cos(lat1) * Math.cos(lat2) * sinLng * sinLng;
-    return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+// ===================== Tourenplaner =====================
+
+const planner = {
+    stops: [],
+    nextId: 1,
+    map: null,
+    markers: [],
+    line: null,
+    result: null,
+    timer: null,
+    requestSeq: 0,
+    dragId: null,
+    defaultCenter: [47.4, 11.3],
+    defaultZoom: 8
+};
+
+function newStop(label = "") {
+    return { id: planner.nextId++, label, lat: null, lng: null };
 }
 
-function getMapPoints() {
-    const points = [];
-    if (state.map.currentLocation) points.push(state.map.currentLocation);
-    points.push(...state.map.waypoints);
-    if (state.map.destination) points.push(state.map.destination);
-    return points;
+function hasCoords(stop) {
+    return typeof stop.lat === "number" && typeof stop.lng === "number";
 }
 
-function calculateRouteDistanceKm(points) {
-    return points.reduce((sum, point, index) => {
-        if (index === 0) return sum;
-        return sum + haversineDistanceKm(points[index - 1], point);
-    }, 0);
+function stopRole(index, total) {
+    if (index === 0) return "start";
+    if (index === total - 1) return "end";
+    return "via";
 }
 
-function updateMapSummary() {
-    const points = getMapPoints();
-    const distance = calculateRouteDistanceKm(points);
+function formatDuration(minutes) {
+    if (typeof minutes !== "number" || Number.isNaN(minutes)) return "-";
+    const total = Math.round(minutes);
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    return h > 0 ? `${h} h ${m} min` : `${m} min`;
+}
 
+function updateSummary() {
+    const points = planner.stops.filter(hasCoords).length;
+    const result = planner.result;
     const pointsNode = byId("map-points");
     const distanceNode = byId("map-distance");
-    if (pointsNode) {
-        pointsNode.textContent = String(points.length);
-    }
-    if (distanceNode) {
-        distanceNode.textContent = `${toFixedNumber(distance)} km`;
+    const durationNode = byId("map-duration");
+    if (pointsNode) pointsNode.textContent = String(points);
+    if (distanceNode) distanceNode.textContent = result ? `${toFixedNumber(result.distanceKm)} km` : "0.0 km";
+    if (durationNode) durationNode.textContent = result ? formatDuration(result.durationMin) : "-";
+
+    const saveButton = byId("route-save");
+    if (saveButton) saveButton.disabled = !result;
+}
+
+// ---------- Stopps-Liste ----------
+
+function renderStops() {
+    const list = byId("stops-list");
+    if (!list) return;
+
+    list.innerHTML = "";
+    const total = planner.stops.length;
+
+    planner.stops.forEach((stop, index) => {
+        const role = stopRole(index, total);
+        const placeholder = role === "start" ? "Wo geht es los?"
+            : role === "end" ? "Wohin soll es gehen?" : "Zwischenstopp";
+
+        const row = document.createElement("div");
+        row.className = "stop-row";
+        row.dataset.id = String(stop.id);
+        row.dataset.role = role;
+        row.draggable = false;
+        row.innerHTML = `
+            <span class="stop-handle" title="Verschieben">⋮⋮</span>
+            <span class="stop-badge">${String.fromCharCode(65 + index)}</span>
+            <input type="text" class="stop-input" placeholder="${placeholder}" autocomplete="off">
+            <button type="button" class="stop-remove" title="Entfernen" ${total <= 2 ? "disabled" : ""}>✕</button>
+        `;
+
+        const input = row.querySelector(".stop-input");
+        input.value = stop.label;
+
+        input.addEventListener("input", () => {
+            stop.label = input.value;
+            if (!input.value.trim() && hasCoords(stop)) {
+                stop.lat = null;
+                stop.lng = null;
+                refreshMarkers();
+                scheduleRouting();
+            }
+        });
+
+        input.addEventListener("keydown", async (event) => {
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            await geocodeIntoStop(stop, input.value);
+        });
+
+        row.querySelector(".stop-remove").addEventListener("click", () => {
+            planner.stops = planner.stops.filter((s) => s.id !== stop.id);
+            renderStops();
+            refreshMarkers();
+            scheduleRouting();
+        });
+
+        // Drag & Drop nur ueber den Griff, damit Text im Feld markierbar bleibt
+        const handle = row.querySelector(".stop-handle");
+        handle.addEventListener("mousedown", () => { row.draggable = true; });
+        row.addEventListener("dragstart", (event) => {
+            planner.dragId = stop.id;
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", String(stop.id));
+            row.classList.add("dragging");
+        });
+        row.addEventListener("dragover", (event) => {
+            event.preventDefault();
+            row.classList.add("drag-over");
+        });
+        row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+        row.addEventListener("drop", (event) => {
+            event.preventDefault();
+            moveStop(planner.dragId, stop.id);
+        });
+        row.addEventListener("dragend", () => {
+            row.draggable = false;
+            row.classList.remove("dragging");
+            renderStops();
+        });
+
+        list.appendChild(row);
+    });
+}
+
+function moveStop(fromId, toId) {
+    if (fromId == null || fromId === toId) return;
+    const from = planner.stops.findIndex((s) => s.id === fromId);
+    const to = planner.stops.findIndex((s) => s.id === toId);
+    if (from < 0 || to < 0) return;
+
+    const [moved] = planner.stops.splice(from, 1);
+    planner.stops.splice(to, 0, moved);
+    planner.dragId = null;
+    renderStops();
+    refreshMarkers();
+    scheduleRouting();
+}
+
+function addViaStop() {
+    const stop = newStop();
+    planner.stops.splice(planner.stops.length - 1, 0, stop);
+    renderStops();
+    const inputs = document.querySelectorAll(".stop-input");
+    inputs[planner.stops.length - 2]?.focus();
+}
+
+// ---------- Geocoding ----------
+
+function shortLabel(displayName) {
+    return displayName.split(",").slice(0, 2).join(",").trim();
+}
+
+async function geocode(query) {
+    const response = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=de&q=${encodeURIComponent(query)}`,
+        { headers: { Accept: "application/json" } }
+    );
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const results = await response.json();
+    if (!Array.isArray(results) || results.length === 0) throw new Error("Kein Treffer gefunden");
+
+    const match = results[0];
+    return { lat: Number(match.lat), lng: Number(match.lon), label: shortLabel(match.display_name || query) };
+}
+
+async function reverseGeocode(lat, lng) {
+    try {
+        const response = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&accept-language=de&lat=${lat}&lon=${lng}`,
+            { headers: { Accept: "application/json" } }
+        );
+        if (!response.ok) return null;
+        const data = await response.json();
+        return data.display_name ? shortLabel(data.display_name) : null;
+    } catch {
+        return null;
     }
 }
 
-function clearMapLayers() {
-    const map = state.map.instance;
-    if (!map) {
+async function geocodeIntoStop(stop, query) {
+    const text = query.trim();
+    if (!text) {
+        setStatus("Bitte einen Ort oder eine Adresse eingeben.", "error");
         return;
     }
+    try {
+        setStatus(`Suche nach ${text}...`);
+        const found = await geocode(text);
+        setStopPosition(stop, found.lat, found.lng, found.label);
+        setStatus(`Gefunden: ${found.label}`, "ok");
+    } catch (error) {
+        setStatus(`Suche fehlgeschlagen: ${error.message}`, "error");
+    }
+}
 
-    [state.map.currentMarker, state.map.destinationMarker, ...state.map.waypointMarkers].forEach((marker) => {
-        if (marker) {
-            marker.remove();
-        }
+// ---------- Punkte setzen ----------
+
+function setStopPosition(stop, lat, lng, label, fit = true) {
+    stop.lat = lat;
+    stop.lng = lng;
+    stop.label = label;
+    renderStops();
+    refreshMarkers();
+    if (planner.stops.filter(hasCoords).length === 1 && planner.map) {
+        planner.map.setView([lat, lng], Math.max(planner.map.getZoom(), 12));
+    }
+    scheduleRouting(fit);
+}
+
+async function placeOnMap(lat, lng) {
+    let stop = planner.stops.find((s) => !hasCoords(s));
+    if (!stop) {
+        stop = newStop();
+        planner.stops.splice(planner.stops.length - 1, 0, stop);
+    }
+
+    const fallback = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    setStopPosition(stop, lat, lng, fallback);
+
+    const name = await reverseGeocode(lat, lng);
+    if (name && stop.lat === lat && stop.lng === lng) {
+        stop.label = name;
+        renderStops();
+    }
+}
+
+// ---------- Marker & Linie ----------
+
+function refreshMarkers() {
+    if (!planner.map) return;
+
+    planner.markers.forEach((marker) => marker.remove());
+    planner.markers = [];
+
+    const total = planner.stops.length;
+    planner.stops.forEach((stop, index) => {
+        if (!hasCoords(stop)) return;
+
+        const role = stopRole(index, total);
+        const icon = L.divIcon({
+            className: "",
+            html: `<div class="stop-marker ${role}">${String.fromCharCode(65 + index)}</div>`,
+            iconSize: [30, 30],
+            iconAnchor: [15, 15]
+        });
+
+        const marker = L.marker([stop.lat, stop.lng], { icon, draggable: true }).addTo(planner.map);
+        marker.on("dragend", async () => {
+            const pos = marker.getLatLng();
+            setStopPosition(stop, pos.lat, pos.lng, `${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}`, false);
+            const name = await reverseGeocode(pos.lat, pos.lng);
+            if (name) {
+                stop.label = name;
+                renderStops();
+            }
+        });
+        planner.markers.push(marker);
     });
 
-    state.map.currentMarker = null;
-    state.map.destinationMarker = null;
-    state.map.waypointMarkers = [];
+    updateSummary();
+}
 
-    if (state.map.routeLine) {
-        state.map.routeLine.remove();
-        state.map.routeLine = null;
+function clearLine() {
+    if (planner.line) {
+        planner.line.remove();
+        planner.line = null;
     }
 }
 
-function redrawRoute() {
-    const map = state.map.instance;
-    if (!map) {
+function drawLine(geometry, fit = true) {
+    clearLine();
+    if (!planner.map || !Array.isArray(geometry) || geometry.length === 0) return;
+
+    planner.line = L.polyline(geometry.map(([lng, lat]) => [lat, lng]), {
+        color: "#0ea5e9",
+        weight: 5,
+        opacity: 0.92
+    }).addTo(planner.map);
+
+    if (fit) planner.map.fitBounds(planner.line.getBounds(), { padding: [40, 40] });
+}
+
+// ---------- Routing ----------
+
+function scheduleRouting(fit = true) {
+    window.clearTimeout(planner.timer);
+    planner.timer = window.setTimeout(() => calculateRoute(fit), 350);
+}
+
+async function calculateRoute(fit = true) {
+    const points = planner.stops.filter(hasCoords);
+    const seq = ++planner.requestSeq;
+
+    if (points.length < 2) {
+        planner.result = null;
+        clearLine();
+        updateSummary();
         return;
     }
 
-    if (state.map.routeLine) {
-        state.map.routeLine.remove();
-        state.map.routeLine = null;
+    try {
+        setStatus("Route wird berechnet...");
+        const result = await fetchJson("/api/routing/calculate", {
+            method: "POST",
+            body: JSON.stringify({ points: points.map((p) => ({ lat: p.lat, lng: p.lng })) })
+        });
+        if (seq !== planner.requestSeq) return; // veraltete Antwort
+        planner.result = result;
+        drawLine(result.geometry, fit);
+        updateSummary();
+        setStatus("Route berechnet.", "ok");
+    } catch (error) {
+        if (seq !== planner.requestSeq) return;
+        planner.result = null;
+        clearLine();
+        updateSummary();
+        setStatus(`Routenberechnung fehlgeschlagen: ${error.message}`, "error");
     }
-
-    const points = getMapPoints();
-    if (points.length >= 2) {
-        state.map.routeLine = L.polyline(points.map((point) => [point.lat, point.lng]), {
-            color: "#0ea5e9",
-            weight: 4,
-            opacity: 0.92
-        }).addTo(map);
-        map.fitBounds(state.map.routeLine.getBounds(), { padding: [30, 30] });
-    } else if (points.length === 1) {
-        map.setView([points[0].lat, points[0].lng], Math.max(map.getZoom(), 11));
-    }
-
-    updateMapSummary();
 }
 
-function setCurrentLocation(lat, lng, label = "Aktueller Standort") {
-    if (!state.map.instance) {
+// ---------- Speichern / Laden ----------
+
+async function saveRoute() {
+    if (!planner.result) {
+        setStatus("Bitte zuerst eine Route berechnen.", "error");
         return;
     }
 
-    state.map.currentLocation = { lat, lng };
-    if (state.map.currentMarker) {
-        state.map.currentMarker.remove();
-    }
+    const stops = planner.stops.filter(hasCoords).map((s) => ({ label: s.label, lat: s.lat, lng: s.lng }));
+    const typedName = byId("route-save-name").value.trim();
+    const name = typedName || `${stops[0].label} → ${stops[stops.length - 1].label}`;
 
-    state.map.currentMarker = L.marker([lat, lng], { title: label }).addTo(state.map.instance).bindPopup(label);
-    redrawRoute();
+    try {
+        const saved = await fetchJson("/api/routes", {
+            method: "POST",
+            body: JSON.stringify({
+                name,
+                distanceKm: planner.result.distanceKm,
+                elevationGain: 0,
+                durationMin: planner.result.durationMin,
+                waypointsJson: JSON.stringify(stops),
+                geometryJson: JSON.stringify(planner.result.geometry)
+            })
+        });
+        setStatus(`Route "${saved.name}" gespeichert.`, "ok");
+    } catch (error) {
+        setStatus(`Speichern fehlgeschlagen: ${error.message}`, "error");
+    }
 }
 
-function setDestination(lat, lng, label = "Ziel") {
-    if (!state.map.instance) {
-        return;
-    }
+async function loadRouteFromQuery() {
+    const id = new URLSearchParams(window.location.search).get("route");
+    if (!id) return;
 
-    state.map.destination = { lat, lng };
-    if (state.map.destinationMarker) {
-        state.map.destinationMarker.remove();
-    }
+    try {
+        const route = await fetchJson(`/api/routes/${id}`);
+        const waypoints = JSON.parse(route.waypointsJson || "[]");
 
-    state.map.destinationMarker = L.marker([lat, lng], { title: label }).addTo(state.map.instance).bindPopup(label);
-    redrawRoute();
+        planner.stops = waypoints.map((w) => ({ ...newStop(w.label), lat: w.lat, lng: w.lng }));
+        while (planner.stops.length < 2) planner.stops.push(newStop());
+
+        byId("route-save-name").value = route.name || "";
+        renderStops();
+        refreshMarkers();
+
+        if (route.geometryJson) {
+            planner.result = {
+                distanceKm: route.distanceKm,
+                durationMin: route.durationMin,
+                geometry: JSON.parse(route.geometryJson)
+            };
+            drawLine(planner.result.geometry, true);
+        } else {
+            scheduleRouting();
+        }
+        updateSummary();
+        setStatus(`Route "${route.name}" geladen.`, "ok");
+    } catch (error) {
+        setStatus(`Route konnte nicht geladen werden: ${error.message}`, "error");
+    }
 }
 
-function addWaypoint(lat, lng) {
-    if (!state.map.instance) {
-        return;
-    }
-
-    const waypoint = { lat, lng };
-    state.map.waypoints.push(waypoint);
-    const marker = L.marker([lat, lng], { title: `Zwischenziel ${state.map.waypoints.length}` })
-        .addTo(state.map.instance)
-        .bindPopup(`Zwischenziel ${state.map.waypoints.length}`);
-    state.map.waypointMarkers.push(marker);
-    redrawRoute();
-}
+// ---------- Karte ----------
 
 function resetMapPlanner() {
-    if (!state.map.instance) {
-        return;
-    }
-
-    clearMapLayers();
-    state.map.currentLocation = null;
-    state.map.destination = null;
-    state.map.waypoints = [];
-    state.map.instance.setView(state.map.defaultCenter, state.map.defaultZoom);
-    updateMapSummary();
-    setStatus("Karte zurückgesetzt.", "ok");
+    planner.stops = [newStop(), newStop()];
+    planner.result = null;
+    window.clearTimeout(planner.timer);
+    planner.requestSeq++;
+    clearLine();
+    renderStops();
+    refreshMarkers();
+    byId("route-save-name").value = "";
+    planner.map?.setView(planner.defaultCenter, planner.defaultZoom);
+    setStatus("Route entfernt.", "ok");
 }
 
 function initMap() {
-    if (state.map.instance || typeof window.L === "undefined") {
-        return;
-    }
+    if (planner.map || typeof window.L === "undefined") return;
 
-    const mapContainer = byId("tour-map");
-    if (!mapContainer) {
-        return;
-    }
+    const container = byId("tour-map");
+    if (!container) return;
 
-    const map = L.map(mapContainer, { zoomControl: false }).setView(state.map.defaultCenter, state.map.defaultZoom);
+    const map = L.map(container, { zoomControl: false }).setView(planner.defaultCenter, planner.defaultZoom);
     L.control.zoom({ position: "bottomright" }).addTo(map);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
     }).addTo(map);
 
-    map.on("click", (event) => addWaypoint(event.latlng.lat, event.latlng.lng));
-    state.map.instance = map;
-    updateMapSummary();
+    map.on("click", (event) => placeOnMap(event.latlng.lat, event.latlng.lng));
+    planner.map = map;
 
+    planner.stops = [newStop(), newStop()];
+    renderStops();
+    updateSummary();
     window.setTimeout(() => map.invalidateSize(), 50);
+
+    loadRouteFromQuery();
 }
 
 function ensureMapVisible() {
     initMap();
-    if (state.map.instance) {
-        window.setTimeout(() => state.map.instance.invalidateSize(), 60);
+    if (planner.map) {
+        window.setTimeout(() => planner.map.invalidateSize(), 60);
     }
 }
 
-async function locateCurrentPosition() {
+function locateCurrentPosition() {
     if (!navigator.geolocation) {
-        setStatus("Geolocation wird von diesem Browser nicht unterstützt.", "error");
+        setStatus("Geolocation wird von diesem Browser nicht unterstuetzt.", "error");
         return;
     }
 
-    setStatus("Standort wird ermittelt...", "");
+    setStatus("Standort wird ermittelt...");
     navigator.geolocation.getCurrentPosition(
-        (position) => {
+        async (position) => {
             const { latitude, longitude } = position.coords;
-            setCurrentLocation(latitude, longitude, "Dein Standort");
-            state.map.instance?.setView([latitude, longitude], 13);
-            setStatus("Standort gesetzt.", "ok");
+            const start = planner.stops[0];
+            setStopPosition(start, latitude, longitude, "Mein Standort");
+            planner.map?.setView([latitude, longitude], 13);
+            setStatus("Standort als Start gesetzt.", "ok");
         },
-        (error) => {
-            setStatus(`Standort konnte nicht ermittelt werden: ${error.message}`, "error");
-        },
+        (error) => setStatus(`Standort konnte nicht ermittelt werden: ${error.message}`, "error"),
         { enableHighAccuracy: true, timeout: 10000 }
     );
 }
 
-async function searchOnMap(query) {
-    const normalized = query.trim();
-    if (!normalized) {
-        setStatus("Bitte einen Ort oder eine Adresse eingeben.", "error");
-        return;
-    }
+function wireMapControls() {
+    if (!byId("stops-list")) return;
 
-    setStatus(`Suche nach ${normalized}...`, "");
-    const response = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(normalized)}`, {
-        headers: { Accept: "application/json" }
+    byId("stop-add")?.addEventListener("click", addViaStop);
+    byId("route-save")?.addEventListener("click", saveRoute);
+    byId("map-locate")?.addEventListener("click", () => {
+        initMap();
+        locateCurrentPosition();
     });
-
-    if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-    }
-
-    const results = await response.json();
-    if (!Array.isArray(results) || results.length === 0) {
-        throw new Error("Kein Treffer gefunden");
-    }
-
-    const match = results[0];
-    const lat = Number(match.lat);
-    const lng = Number(match.lon);
-    setDestination(lat, lng, match.display_name || normalized);
-    state.map.instance?.setView([lat, lng], 13);
-    setStatus(`Ziel gesetzt: ${match.display_name || normalized}`, "ok");
+    byId("map-reset")?.addEventListener("click", () => {
+        initMap();
+        resetMapPlanner();
+    });
 }
+
+// ===================== Allgemein =====================
 
 function initScrollEffects() {
     document.documentElement.classList.add("js-enabled");
@@ -631,37 +866,6 @@ function wireGpxActions() {
         } catch (error) {
             setStatus(`Track konnte nicht geladen werden: ${error.message}`, "error");
         }
-    });
-}
-
-function wireMapControls() {
-    const searchForm = byId("map-search-form");
-    if (!searchForm && !byId("map-locate") && !byId("map-reset")) {
-        return;
-    }
-
-    searchForm?.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        try {
-            initMap();
-            await searchOnMap(byId("map-search-input").value);
-        } catch (error) {
-            setStatus(`Suche fehlgeschlagen: ${error.message}`, "error");
-        }
-    });
-
-    byId("map-locate")?.addEventListener("click", async () => {
-        initMap();
-        await locateCurrentPosition();
-    });
-
-    byId("map-reset")?.addEventListener("click", () => {
-        initMap();
-        resetMapPlanner();
-    });
-
-    byId("tour-map")?.addEventListener("click", () => {
-        updateMapSummary();
     });
 }
 
