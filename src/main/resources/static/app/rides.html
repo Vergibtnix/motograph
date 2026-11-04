@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
+    <title>Motograph - Ausfahrten</title>
+    <link rel="stylesheet" href="/app/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+</head>
+<body data-page="rides">
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+            <h1>Motograph</h1>
+            <p class="subtitle">Dein lokales Cockpit fuer Motorradtouren</p>
+        </div>
+    </div>
+    <nav class="topbar-tabs" aria-label="Hauptnavigation">
+        <a class="topbar-tab" href="/app/index.html" data-page="dashboard">Dashboard</a>
+        <a class="topbar-tab" href="/app/map.html" data-page="map">Karte</a>
+        <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
+        <a class="topbar-tab active" href="/app/rides.html" data-page="rides">Ausfahrten</a>
+        <a class="topbar-tab" href="/app/users.html" data-page="users">Benutzer</a>
+    </nav>
+    <div class="top-actions"><span class="badge">…</span></div>
+</header>
+
+<section class="hero hero--inner reveal">
+    <div class="hero-copy">
+        <p class="stage-kicker">Ausfahrten</p>
+        <h2>Gemeinsam fahren: Termin, Treffpunkt, wer ist dabei.</h2>
+        <p>Lege eine Ausfahrt an, hänge eine Route an und sieh, wer zusagt. Unterwegs zeigt die Live-Karte, wo alle sind &ndash; und wer abgehängt wurde.</p>
+        <div class="hero-actions">
+            <button class="nav-btn primary" data-scroll-to="app-stage" type="button">Zu den Ausfahrten</button>
+        </div>
+    </div>
+
+    <button class="scroll-hint" type="button" data-scroll-to="app-stage" aria-label="Zu den Ausfahrten scrollen">
+        <span>Runterscrollen</span>
+        <span class="scroll-hint__arrow" aria-hidden="true">↓</span>
+    </button>
+</section>
+
+<main class="app-stage" id="app-stage">
+    <section class="routes-browser rides-browser">
+        <div class="rides-toolbar">
+            <div class="chip-group" role="group" aria-label="Ausfahrten-Filter">
+                <button type="button" class="chip active" data-rides-filter="upcoming">Kommende</button>
+                <button type="button" class="chip" data-rides-filter="past">Vergangene</button>
+            </div>
+            <button type="button" class="primary" id="ride-new">+ Neue Ausfahrt</button>
+        </div>
+
+        <form id="ride-form" class="ride-form card" hidden>
+            <h3 id="ride-form-title">Neue Ausfahrt</h3>
+            <div class="ride-form__grid">
+                <label class="field ride-form__wide">
+                    <span class="field__label">Titel</span>
+                    <input type="text" id="ride-title" maxlength="120" required placeholder="z.B. Pässe-Runde am Samstag">
+                </label>
+                <label class="field">
+                    <span class="field__label">Datum &amp; Uhrzeit</span>
+                    <input type="datetime-local" id="ride-date" step="900" required>
+                </label>
+                <label class="field">
+                    <span class="field__label">Route</span>
+                    <select id="ride-route"><option value="">Ohne Route</option></select>
+                </label>
+                <div class="field ride-form__wide">
+                    <span class="field__label">Treffpunkt</span>
+                    <div class="ride-meeting">
+                        <input type="text" id="ride-meeting" placeholder="Adresse eingeben und Enter (leer = Start der Route)" autocomplete="off">
+                        <button type="button" id="ride-meeting-search">Suchen</button>
+                    </div>
+                </div>
+                <p id="ride-meeting-hit" class="ride-form__hint ride-form__wide"></p>
+                <label class="field ride-form__wide">
+                    <span class="field__label">Beschreibung (optional)</span>
+                    <textarea id="ride-description" rows="3" placeholder="Tempo, Tankstopps, Mittagessen …"></textarea>
+                </label>
+            </div>
+            <div class="ride-form__actions">
+                <button type="button" id="ride-cancel">Abbrechen</button>
+                <button type="submit" class="primary" id="ride-submit">Ausfahrt anlegen</button>
+            </div>
+        </form>
+
+        <div class="routes-bar">
+            <p id="rides-count" class="routes-count">Ausfahrten werden geladen…</p>
+            <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
+        </div>
+
+        <div id="rides-list" class="rides-list"></div>
+    </section>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<script src="/app/app.js" defer></script>
+<script src="/app/rides.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+{
+  "id": "/app/index.html",
+  "name": "Motograph – Motorradtouren",
+  "short_name": "Motograph",
+  "description": "Motorradtouren planen, navigieren und gemeinsam fahren.",
+  "lang": "de",
+  "start_url": "/app/index.html",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1120",
+  "theme_color": "#111827",
+  "categories": ["navigation", "travel", "sports"],
+  "icons": [
+    { "src": "/app/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/app/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Tour planen", "url": "/app/map.html", "icons": [{ "src": "/app/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Ausfahrten", "url": "/app/rides.html", "icons": [{ "src": "/app/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Meine Routen", "url": "/app/routes.html", "icons": [{ "src": "/app/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

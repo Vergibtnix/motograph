@@ -1,0 +1,732 @@
+/* ===================== Startseite ===================== */
+
+.page-home {
+    --display: "Barlow Condensed", "Segoe UI", sans-serif;
+}
+
+/* ---------- Hero ---------- */
+
+.home-hero {
+    position: relative;
+    min-height: calc(100vh - 64px);
+    min-height: calc(100svh - 64px);
+    display: flex;
+    align-items: center;
+    padding: 3rem clamp(1rem, 4vw, 3.5rem) 6rem;
+    overflow: hidden;
+    background:
+            linear-gradient(90deg, rgba(2, 6, 23, 0.72) 0%, rgba(2, 6, 23, 0.38) 40%, rgba(2, 6, 23, 0) 65%),
+            linear-gradient(180deg, rgba(2, 6, 23, 0) 65%, rgba(2, 6, 23, 0.75) 100%);
+}
+
+.home-hero__copy {
+    position: relative;
+    z-index: 2;
+    max-width: 640px;
+}
+
+.home-kicker {
+    margin: 0.9rem 0 0.4rem;
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.05rem;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #fdba74;
+}
+
+.home-title {
+    margin: 0 0 1.1rem;
+    font-family: var(--display);
+    font-style: italic;
+    font-weight: 800;
+    font-size: clamp(3.2rem, 7.5vw, 6.6rem);
+    line-height: 0.92;
+    letter-spacing: -0.01em;
+    text-transform: uppercase;
+    color: #fff;
+    text-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.home-title .accent {
+    background: linear-gradient(100deg, #fb923c, #ef4444);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: none;
+    padding-right: 0.08em;
+}
+
+/* Woerter "fahren" mit Bewegungsunschaerfe ins Bild */
+.ride-in {
+    display: inline-block;
+    animation: rideIn 0.9s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+    animation-delay: calc(0.55s + var(--i) * 0.09s);
+}
+
+@keyframes rideIn {
+    0% { opacity: 0; transform: translateX(-90px) skewX(-18deg); filter: blur(10px); }
+    60% { opacity: 1; transform: translateX(6px) skewX(4deg); filter: blur(0); }
+    100% { opacity: 1; transform: none; filter: none; }
+}
+
+.home-lead {
+    margin: 0;
+    max-width: 52ch;
+    font-size: clamp(1.02rem, 1.6vw, 1.15rem);
+    line-height: 1.65;
+    color: rgba(241, 245, 249, 0.92);
+    animation: fadeUp 0.8s ease both 1.25s;
+}
+
+.home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.8rem;
+    margin-top: 1.8rem;
+    animation: fadeUp 0.8s ease both 1.4s;
+}
+
+@keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* Schaltblitz: LEDs drehen hoch, blitzen rot, fallen zurueck */
+.shift-lights {
+    display: flex;
+    gap: 6px;
+}
+
+.shift-lights i {
+    width: 22px;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.25);
+    animation: shiftLed 2.6s ease-in-out both;
+    animation-delay: calc(var(--n) * 0.07s);
+}
+
+.shift-lights i:nth-child(1) { --n: 0; --c: #22c55e; }
+.shift-lights i:nth-child(2) { --n: 1; --c: #22c55e; }
+.shift-lights i:nth-child(3) { --n: 2; --c: #22c55e; }
+.shift-lights i:nth-child(4) { --n: 3; --c: #84cc16; }
+.shift-lights i:nth-child(5) { --n: 4; --c: #eab308; }
+.shift-lights i:nth-child(6) { --n: 5; --c: #eab308; }
+.shift-lights i:nth-child(7) { --n: 6; --c: #f97316; }
+.shift-lights i:nth-child(8) { --n: 7; --c: #f97316; }
+.shift-lights i:nth-child(9) { --n: 8; --c: #ef4444; }
+.shift-lights i:nth-child(10) { --n: 9; --c: #ef4444; }
+
+@keyframes shiftLed {
+    0%, 8% { background: rgba(148, 163, 184, 0.25); box-shadow: none; }
+    30%, 52% { background: var(--c); box-shadow: 0 0 10px var(--c); }
+    58% { background: #ef4444; box-shadow: 0 0 14px #ef4444; }
+    64% { background: rgba(148, 163, 184, 0.25); box-shadow: none; }
+    70% { background: #ef4444; box-shadow: 0 0 14px #ef4444; }
+    100% { background: rgba(148, 163, 184, 0.25); box-shadow: none; }
+}
+
+/* Fahrtwind */
+.speed-lines {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.speed-lines span {
+    position: absolute;
+    right: -30%;
+    height: 2px;
+    width: 26vw;
+    border-radius: 999px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    opacity: 0;
+    animation: wind 3.4s linear infinite;
+}
+
+.speed-lines span:nth-child(1) { top: 22%; animation-delay: 0.2s; }
+.speed-lines span:nth-child(2) { top: 38%; width: 18vw; animation-delay: 1.4s; animation-duration: 2.8s; }
+.speed-lines span:nth-child(3) { top: 56%; animation-delay: 2.3s; }
+.speed-lines span:nth-child(4) { top: 71%; width: 34vw; animation-delay: 0.9s; animation-duration: 2.4s; }
+.speed-lines span:nth-child(5) { top: 84%; width: 20vw; animation-delay: 2.9s; }
+.speed-lines span:nth-child(6) { top: 47%; width: 12vw; animation-delay: 3.6s; animation-duration: 2.2s; }
+
+@keyframes wind {
+    0% { transform: translateX(0); opacity: 0; }
+    15% { opacity: 0.8; }
+    80% { opacity: 0.5; }
+    100% { transform: translateX(-160vw); opacity: 0; }
+}
+
+/* ---------- Buttons ---------- */
+
+.btn-throttle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    overflow: hidden;
+    padding: 0.95rem 1.5rem;
+    border-radius: 999px;
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: 1.2rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: none;
+    color: #fff;
+    background: linear-gradient(100deg, #f97316, #ef4444);
+    box-shadow: 0 12px 28px rgba(239, 68, 68, 0.35);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.btn-throttle svg {
+    width: 1.2rem;
+    height: 1.2rem;
+    transition: transform 0.25s ease;
+}
+
+/* Lichtreflex, der ueber den Button zieht */
+.btn-throttle::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -60%;
+    width: 40%;
+    background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+    transform: skewX(-20deg);
+    animation: gloss 4s ease-in-out infinite 2s;
+}
+
+@keyframes gloss {
+    0%, 70% { left: -60%; }
+    100% { left: 130%; }
+}
+
+.btn-throttle:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 18px 36px rgba(239, 68, 68, 0.45);
+}
+
+.btn-throttle:hover svg {
+    transform: translateX(4px);
+}
+
+.btn-outline {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.95rem 1.4rem;
+    border-radius: 999px;
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.2rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    text-decoration: none;
+    color: #fff;
+    background: rgba(2, 6, 23, 0.25);
+    backdrop-filter: blur(6px);
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.btn-outline:hover {
+    border-color: #fb923c;
+    background: rgba(249, 115, 22, 0.12);
+}
+
+.btn-outline--small {
+    padding: 0.5rem 1rem;
+    font-size: 1rem;
+}
+
+/* Rollendes Rad als Scroll-Hinweis */
+.wheel-hint {
+    position: absolute;
+    z-index: 2;
+    left: 50%;
+    bottom: 1.4rem;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 1.1rem 0.5rem 0.55rem;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(2, 6, 23, 0.4);
+    backdrop-filter: blur(10px);
+    font-family: var(--display);
+    font-weight: 600;
+    font-size: 1.05rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.wheel-hint:hover {
+    transform: translateX(-50%) translateY(-2px);
+}
+
+.wheel-hint__wheel {
+    display: inline-flex;
+    width: 2rem;
+    height: 2rem;
+    color: #fb923c;
+}
+
+.wheel-hint__wheel svg {
+    width: 100%;
+    height: 100%;
+    animation: spin 1.6s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+/* ---------- Abschnitte ---------- */
+
+.home-main {
+    position: relative;
+    padding: 4rem clamp(1rem, 3vw, 2rem) 2rem;
+    background: linear-gradient(180deg, rgba(2, 6, 23, 0.75), rgba(2, 6, 23, 0.93) 30%);
+}
+
+.home-section {
+    max-width: 1240px;
+    margin: 0 auto 5rem;
+    scroll-margin-top: 90px;
+}
+
+.home-section__head {
+    margin-bottom: 1.6rem;
+    text-align: center;
+}
+
+.home-section__head--row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 1rem;
+    text-align: left;
+}
+
+.home-section__head h3 {
+    margin: 0.2rem 0 0;
+    font-family: var(--display);
+    font-style: italic;
+    font-weight: 800;
+    font-size: clamp(2rem, 4vw, 3rem);
+    text-transform: uppercase;
+    line-height: 1;
+}
+
+.page-home .stage-kicker {
+    color: #fb923c;
+}
+
+/* ---------- Tachos ---------- */
+
+.gauges {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.2rem;
+}
+
+.gauge {
+    position: relative;
+    padding: 1.2rem 1rem 1.1rem;
+    border-radius: 22px;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background:
+            radial-gradient(circle at 50% 40%, rgba(249, 115, 22, 0.08), transparent 60%),
+            linear-gradient(180deg, #111827, #0b1120);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.gauge__svg {
+    display: block;
+    width: 100%;
+    max-width: 240px;
+    margin: 0 auto;
+    overflow: visible;
+}
+
+.gauge__track,
+.gauge__red,
+.gauge__value {
+    fill: none;
+    stroke-width: 10;
+}
+
+.gauge__track {
+    stroke: rgba(148, 163, 184, 0.16);
+    stroke-linecap: round;
+}
+
+/* roter Bereich auf den letzten 15 % der Skala */
+.gauge__red {
+    stroke: rgba(239, 68, 68, 0.55);
+    stroke-dasharray: 15 85;
+    stroke-dashoffset: -85;
+}
+
+.gauge__value {
+    stroke: #fb923c;
+    stroke-linecap: round;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.6));
+    transition: stroke-dashoffset 1.1s cubic-bezier(0.3, 1.3, 0.5, 1), stroke 0.3s ease;
+}
+
+.gauge.redline .gauge__value {
+    stroke: #ef4444;
+}
+
+.gauge__ticks line {
+    stroke: rgba(226, 232, 240, 0.35);
+    stroke-width: 1.5;
+}
+
+.gauge__ticks line.major {
+    stroke: rgba(226, 232, 240, 0.8);
+    stroke-width: 2.5;
+}
+
+.gauge__needle {
+    stroke: #f8fafc;
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    transform-box: view-box;
+    transform-origin: 100px 100px;
+    transform: rotate(-120deg);
+    filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.7));
+    /* leichtes Ueberschwingen wie eine echte Nadel */
+    transition: transform 1.1s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+.gauge.sweep .gauge__needle,
+.gauge.sweep .gauge__value {
+    transition-duration: 0.6s;
+    transition-timing-function: ease-in-out;
+}
+
+.gauge__hub {
+    fill: #ef4444;
+    stroke: #0b1120;
+    stroke-width: 3;
+}
+
+.gauge__readout {
+    margin-top: -1.6rem;
+    text-align: center;
+}
+
+.gauge__readout strong {
+    display: block;
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: clamp(1.8rem, 2.6vw, 2.3rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.gauge__readout span {
+    display: block;
+    margin-top: 0.35rem;
+    font-size: 0.78rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+/* ---------- Strasse mit Motorrad ---------- */
+
+.road {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.road__asphalt,
+.road__edge,
+.road__fill,
+.road__lane,
+.road__trail {
+    fill: none;
+    stroke-linecap: round;
+}
+
+/* Asphalt -> helle Kante -> wieder Asphalt ergibt zwei Randlinien */
+.road__asphalt { stroke: #111827; stroke-width: 50; }
+.road__edge { stroke: rgba(226, 232, 240, 0.4); stroke-width: 42; }
+.road__fill { stroke: #1f2937; stroke-width: 38; }
+
+.road__lane {
+    stroke: rgba(253, 230, 138, 0.55);
+    stroke-width: 2.5;
+    stroke-dasharray: 18 16;
+    stroke-linecap: butt;
+}
+
+.road__trail {
+    stroke: rgba(249, 115, 22, 0.95);
+    stroke-width: 4;
+    filter: drop-shadow(0 0 6px rgba(249, 115, 22, 0.8));
+}
+
+.wheel circle {
+    fill: #0b1120;
+    stroke: #f8fafc;
+    stroke-width: 3;
+}
+
+.wheel path {
+    stroke: #94a3b8;
+    stroke-width: 1.5;
+}
+
+.road__bike .wheel,
+.home-cta__bike .wheel {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: spin 0.5s linear infinite;
+}
+
+.road__bike .frame,
+.road__bike .rider,
+.home-cta__bike .frame,
+.home-cta__bike .rider {
+    fill: none;
+    stroke: #fb923c;
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.road__bike .rider,
+.home-cta__bike .rider {
+    stroke: #f8fafc;
+}
+
+.road__bike .rider-head,
+.home-cta__bike .rider-head {
+    fill: #f8fafc;
+}
+
+.road__bike .headlight,
+.home-cta__bike .headlight {
+    fill: #fde68a;
+    filter: drop-shadow(0 0 4px #fde68a);
+}
+
+.road-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.2rem;
+    margin: 1.6rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.road-steps li {
+    position: relative;
+    padding: 1.3rem 1.2rem 1.2rem;
+    border-radius: 18px;
+    border: 1px solid rgba(148, 163, 184, 0.14);
+    background: rgba(15, 23, 42, 0.7);
+    opacity: 0.45;
+    transform: translateY(10px);
+    transition: opacity 0.5s ease, transform 0.5s ease, border-color 0.5s ease, box-shadow 0.5s ease;
+}
+
+.road-steps li.active {
+    opacity: 1;
+    transform: none;
+    border-color: rgba(249, 115, 22, 0.55);
+    box-shadow: 0 0 0 1px rgba(249, 115, 22, 0.2), 0 18px 40px rgba(249, 115, 22, 0.12);
+}
+
+.road-steps__num {
+    display: inline-grid;
+    place-items: center;
+    width: 2.3rem;
+    height: 2.3rem;
+    border-radius: 999px;
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: 1.3rem;
+    background: rgba(148, 163, 184, 0.2);
+    transition: background 0.4s ease;
+}
+
+.road-steps li.active .road-steps__num {
+    background: linear-gradient(135deg, #f97316, #ef4444);
+}
+
+.road-steps h4 {
+    margin: 0.8rem 0 0.35rem;
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: 1.45rem;
+    text-transform: uppercase;
+}
+
+.road-steps p {
+    margin: 0;
+    color: #cbd5e1;
+    line-height: 1.55;
+}
+
+/* ---------- Abschluss ---------- */
+
+.home-cta {
+    position: relative;
+    max-width: 1240px;
+    margin: 0 auto 3rem;
+    padding: 4.5rem 1.5rem 4rem;
+    overflow: hidden;
+    text-align: center;
+    border-radius: 28px;
+    border: 1px solid rgba(249, 115, 22, 0.25);
+    background:
+            radial-gradient(circle at 50% 0%, rgba(249, 115, 22, 0.22), transparent 60%),
+            linear-gradient(180deg, #111827, #0b1120);
+}
+
+/* Fahrbahnmarkierung, die unter dem Motorrad durchzieht */
+.home-cta::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 22px;
+    height: 3px;
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 40px, transparent 40px 80px);
+    animation: lane 0.8s linear infinite;
+}
+
+@keyframes lane {
+    to { background-position: -80px 0; }
+}
+
+.home-cta h3 {
+    margin: 0;
+    font-family: var(--display);
+    font-style: italic;
+    font-weight: 800;
+    font-size: clamp(2.2rem, 5vw, 3.6rem);
+    text-transform: uppercase;
+    line-height: 1;
+}
+
+.home-cta p {
+    margin: 0.8rem 0 1.6rem;
+    color: #cbd5e1;
+}
+
+.home-cta__bike {
+    position: absolute;
+    left: 0;
+    bottom: 26px;
+    width: 92px;
+    transform: translateX(-120px);
+}
+
+.home-cta__bike svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+}
+
+.home-cta.is-visible .home-cta__bike {
+    animation: driveBy 3.2s cubic-bezier(0.45, 0, 0.25, 1) 0.3s both;
+}
+
+@keyframes driveBy {
+    from { transform: translateX(-120px); }
+    to { transform: translateX(calc(min(1240px, 100vw) + 40px)); }
+}
+
+.home-footer {
+    max-width: 1240px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 1.2rem 0 0.5rem;
+    border-top: 1px solid rgba(148, 163, 184, 0.12);
+    color: #94a3b8;
+    font-size: 0.88rem;
+}
+
+.home-footer .status {
+    min-height: 0;
+    font-size: 0.88rem;
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1050px) {
+    .gauges {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 760px) {
+    .home-hero {
+        align-items: flex-end;
+        background: linear-gradient(180deg, rgba(2, 6, 23, 0.15) 0%, rgba(2, 6, 23, 0.8) 60%);
+    }
+
+    .road-steps {
+        grid-template-columns: 1fr;
+    }
+
+    .home-section__head--row {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .gauge__readout {
+        margin-top: -1rem;
+    }
+}
+
+@media (max-width: 460px) {
+    .gauges {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ride-in,
+    .home-lead,
+    .home-actions,
+    .shift-lights i,
+    .speed-lines span,
+    .btn-throttle::after,
+    .wheel-hint__wheel svg,
+    .road__bike .wheel,
+    .home-cta__bike .wheel,
+    .home-cta::after,
+    .home-cta.is-visible .home-cta__bike {
+        animation: none;
+    }
+
+    .speed-lines,
+    .home-cta__bike {
+        display: none;
+    }
+
+    .gauge__needle,
+    .gauge__value {
+        transition: none;
+    }
+}

@@ -1,0 +1,152 @@
+# Motograph auf dem Raspberry Pi (24/7, neben anderen Docker-Projekten).
+# Einrichten: bash scripts/pi-setup.sh  (schreibt .env mit COMPOSE_FILE=docker-compose.pi.yml,
+# danach reicht "docker compose up -d --build").
+#
+# Unterschiede zu docker-compose.yml:
+#  - HTTPS macht "tailscale serve" (echtes *.ts.net-Zertifikat, keine eigene CA, kein Zertifikat aufs Handy)
+#  - Nach aussen nur 127.0.0.1:8090 (Caddy), alles andere bleibt im Docker-Netz -> keine Portkonflikte
+#  - Passwoerter/Secrets aus .env, restart-Policies, Speicherlimits, weniger Logs, taegliches DB-Backup
+
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+
+  motograph-backend:
+    container_name: motograph-backend
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      SERVER_PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:postgresql://motograph-db:5432/motograph
+      SPRING_DATASOURCE_USERNAME: motograph
+      SPRING_DATASOURCE_PASSWORD: ${MOTOGRAPH_DB_PASSWORD:?in .env setzen}
+      OSRM_URL: ${OSRM_URL:-https://router.project-osrm.org}
+      KEYCLOAK_URL: ${KEYCLOAK_PUBLIC_URL:?in .env setzen}
+      KEYCLOAK_INTERNAL_URL: http://motograph-keycloak:8080
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?in .env setzen}
+      SPRING_JPA_SHOW_SQL: "false"
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: INFO
+      JAVA_TOOL_OPTIONS: "-Xmx512m"
+      TZ: Europe/Berlin
+    depends_on:
+      - motograph-db
+      - motograph-keycloak
+    networks:
+      - motograph-net
+
+  motograph-keycloak:
+    container_name: motograph-keycloak
+    image: quay.io/keycloak/keycloak:26.0.7
+    restart: unless-stopped
+    <<: *logging
+    command: start-dev --import-realm
+    environment:
+      # Gilt nur beim allerersten Start (leere Datenbank)
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?in .env setzen}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:?in .env setzen}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://motograph-keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?in .env setzen}
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx512m"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      - motograph-keycloak-db
+    networks:
+      - motograph-net
+
+  motograph-keycloak-db:
+    container_name: motograph-keycloak-db
+    image: postgres:16
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?in .env setzen}
+      POSTGRES_DB: keycloak
+    volumes:
+      - motograph-keycloak-data:/var/lib/postgresql/data
+    networks:
+      - motograph-net
+
+  motograph-db:
+    container_name: motograph-db
+    image: postgres:16
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      POSTGRES_USER: motograph
+      POSTGRES_PASSWORD: ${MOTOGRAPH_DB_PASSWORD:?in .env setzen}
+      POSTGRES_DB: motograph
+    volumes:
+      - motograph-db-data:/var/lib/postgresql/data
+    networks:
+      - motograph-net
+
+  # Nimmt HTTP von "tailscale serve" an und verteilt auf App und Keycloak (gleicher Origin fuer den Login).
+  motograph-caddy:
+    container_name: motograph-caddy
+    image: caddy:2.8.4
+    restart: unless-stopped
+    <<: *logging
+    ports:
+      - "127.0.0.1:${MOTOGRAPH_LOCAL_PORT:-8090}:80"
+    environment:
+      PUBLIC_HOST: ${MOTOGRAPH_PUBLIC_HOST:?in .env setzen}
+      PUBLIC_PORT: ${MOTOGRAPH_PUBLIC_PORT:-10000}
+    volumes:
+      - ./caddy/Caddyfile.pi:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - motograph-backend
+      - motograph-keycloak
+    networks:
+      - motograph-net
+
+  # Taegliches Backup beider Datenbanken nach ./backups (14 Tage aufbewahrt)
+  motograph-backup:
+    container_name: motograph-backup
+    image: postgres:16
+    restart: unless-stopped
+    <<: *logging
+    environment:
+      MOTOGRAPH_DB_PASSWORD: ${MOTOGRAPH_DB_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      TZ: Europe/Berlin
+    volumes:
+      - ./backups:/backups
+    entrypoint:
+      - bash
+      - -c
+      - |
+        while true; do
+          d=$$(date +%F)
+          PGPASSWORD="$$MOTOGRAPH_DB_PASSWORD" pg_dump -h motograph-db -U motograph motograph | gzip > /backups/motograph_$$d.sql.gz
+          PGPASSWORD="$$KEYCLOAK_DB_PASSWORD" pg_dump -h motograph-keycloak-db -U keycloak keycloak | gzip > /backups/keycloak_$$d.sql.gz
+          find /backups -name '*.sql.gz' -mtime +14 -delete
+          echo "Backup $$d fertig"
+          sleep 86400
+        done
+    depends_on:
+      - motograph-db
+      - motograph-keycloak-db
+    networks:
+      - motograph-net
+
+networks:
+  motograph-net:
+
+volumes:
+  motograph-db-data:
+  motograph-keycloak-data:

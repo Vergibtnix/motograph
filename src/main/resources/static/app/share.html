@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
+    <meta name="robots" content="noindex">
+    <title>Motograph – Geteilte Tour</title>
+    <link rel="stylesheet" href="/app/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+</head>
+<body data-page="share" class="page-map">
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+            <h1>Motograph</h1>
+            <p class="subtitle">Geteilte Motorradtour</p>
+        </div>
+    </div>
+</header>
+
+<main class="map-fullscreen">
+    <div id="share-map" class="tour-map" aria-label="Karte der geteilten Tour"></div>
+
+    <aside class="map-panel" id="map-panel">
+        <div class="map-panel__head">
+            <div>
+                <p class="stage-kicker" id="share-by">Geteilte Tour</p>
+                <h2 id="share-name">Wird geladen…</h2>
+            </div>
+        </div>
+
+        <div class="map-panel__body">
+            <div class="map-view__stats">
+                <article><span>Länge</span><strong id="share-distance">-</strong></article>
+                <article><span>Dauer</span><strong id="share-duration">-</strong></article>
+                <article><span>Höhenmeter</span><strong id="share-elevation">-</strong></article>
+                <article title="Richtungswechsel pro Kilometer"><span>Kurven</span><strong id="share-curviness">-</strong></article>
+            </div>
+
+            <ol class="trip-stops share-stops" id="share-stops"></ol>
+
+            <a class="nav-btn primary share-cta" id="share-open" href="#">In Motograph übernehmen</a>
+            <a class="nav-btn share-cta" id="share-google" href="#" target="_blank" rel="noreferrer">In Google Maps öffnen</a>
+            <p class="map-hint">„Übernehmen“ braucht ein Motograph-Konto. Google Maps berechnet die Strecke zwischen den Punkten selbst neu,
+                sie kann daher etwas abweichen.</p>
+
+            <p id="share-status" class="status" role="status" aria-live="polite"></p>
+        </div>
+    </aside>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<script src="/app/share.js" defer></script>
+</body>
+</html>

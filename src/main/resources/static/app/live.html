@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
+    <title>Motograph – Live-Karte</title>
+    <link rel="stylesheet" href="/app/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+</head>
+<body data-page="live" class="page-map">
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+            <h1>Motograph</h1>
+            <p class="subtitle">Dein lokales Cockpit fuer Motorradtouren</p>
+        </div>
+    </div>
+    <nav class="topbar-tabs" aria-label="Hauptnavigation">
+        <a class="topbar-tab" href="/app/index.html" data-page="dashboard">Dashboard</a>
+        <a class="topbar-tab" href="/app/map.html" data-page="map">Karte</a>
+        <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
+        <a class="topbar-tab active" href="/app/rides.html" data-page="rides">Ausfahrten</a>
+        <a class="topbar-tab" href="/app/users.html" data-page="users">Benutzer</a>
+    </nav>
+    <div class="top-actions"><span class="badge">…</span></div>
+</header>
+
+<main class="map-fullscreen">
+    <div id="live-map" class="tour-map" aria-label="Live-Karte der Gruppe"></div>
+
+    <div class="live-alert" id="live-alert" role="alert" hidden></div>
+
+    <aside class="map-panel" id="map-panel">
+        <div class="map-panel__head">
+            <div>
+                <p class="stage-kicker">Gruppenfahrt live</p>
+                <h2 id="live-title">Ausfahrt</h2>
+            </div>
+            <button type="button" id="map-panel-toggle" class="map-panel__toggle" aria-expanded="true" aria-controls="map-panel-body" title="Panel ein-/ausklappen">⌃</button>
+        </div>
+
+        <div class="map-panel__body" id="map-panel-body">
+            <p class="live-meta" id="live-meta"></p>
+            <p class="live-conn" id="live-conn"><span class="live-conn__dot"></span><span id="live-conn-text">Verbinde…</span></p>
+
+            <button type="button" id="live-share" class="primary live-share">📍 Meinen Standort teilen</button>
+            <p class="map-hint">Positionen werden nur während der Fahrt im Speicher gehalten und an die Gruppe verteilt, nicht gespeichert.</p>
+
+            <ol class="live-riders" id="live-riders"></ol>
+
+            <div class="map-actions">
+                <button type="button" id="live-fit">Gruppe zeigen</button>
+                <button type="button" id="live-follow" aria-pressed="false">Mir folgen</button>
+            </div>
+
+            <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
+
+            <a href="#" id="live-navigate" class="ghost-btn" hidden>▶ Route navigieren →</a>
+            <a href="/app/rides.html" class="ghost-btn">← Alle Ausfahrten</a>
+        </div>
+    </aside>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<script src="/app/app.js" defer></script>
+<script src="/app/live.js" defer></script>
+</body>
+</html>

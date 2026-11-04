@@ -1,0 +1,43 @@
+# HTTPS fuer Motograph im lokalen Netz (damit GPS, Service Worker und "App installieren" auch auf dem Handy gehen).
+# Einrichten: scripts/https-setup.ps1 (setzt MOTOGRAPH_HOST usw. in .env)
+#
+#   https://<PC-IP>:8443                 -> Motograph (und Keycloak-Login unter derselben Adresse)
+#   http://<PC-IP>:8088/motograph-ca.crt -> Root-Zertifikat zum Installieren auf dem Handy
+{
+	# Eigene lokale CA statt Let's Encrypt (IP-Adressen im Heimnetz bekommen kein oeffentliches Zertifikat)
+	local_certs
+	skip_install_trust
+	# Kein automatischer HTTP->HTTPS-Redirect auf Port 80 (der ist oft belegt)
+	auto_https disable_redirects
+}
+
+https://localhost:8443, https://{$MOTOGRAPH_HOST:127.0.0.1}:8443 {
+	tls internal
+	encode zstd gzip
+
+	# Keycloak unter derselben Adresse, sonst zeigt der Login auf dem Handy auf "localhost"
+	@keycloak path /realms/* /resources/* /admin/* /js/*
+	handle @keycloak {
+		reverse_proxy motograph-keycloak:8080
+	}
+
+	# Alles andere (inkl. WebSocket /ws/live) zur App.
+	# App im Docker: motograph-backend:8082, App aus der IDE: host.docker.internal:8083
+	handle {
+		reverse_proxy {$MOTOGRAPH_UPSTREAM:motograph-backend:8082}
+	}
+}
+
+# Unverschluesselt nur fuer das Root-Zertifikat (das braucht man ja, bevor HTTPS vertraut wird)
+http://:8088 {
+	handle /motograph-ca.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=motograph-ca.crt"
+		file_server
+	}
+	handle {
+		redir https://{host}:8443{uri}
+	}
+}
