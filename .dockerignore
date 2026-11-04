@@ -6,3 +6,7 @@ out
 *.log
 Dockerfile*
 docker-compose*.yml
+osrm-data
+certs
+.env
+caddy

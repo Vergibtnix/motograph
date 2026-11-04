@@ -3,8 +3,17 @@
 <head>
     <meta charset='UTF-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
     <title>Motograph - Routen</title>
     <link rel='stylesheet' href='/app/styles.css'>
+    <link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css' integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=' crossorigin=''/>
 </head>
 <body data-page='routes'>
 <header class='topbar'>
@@ -19,10 +28,10 @@
         <a class='topbar-tab' href='/app/index.html' data-page='dashboard'>Dashboard</a>
         <a class='topbar-tab' href='/app/map.html' data-page='map'>Karte</a>
         <a class='topbar-tab active' href='/app/routes.html' data-page='routes'>Routen</a>
+        <a class='topbar-tab' href='/app/rides.html' data-page='rides'>Ausfahrten</a>
         <a class='topbar-tab' href='/app/users.html' data-page='users'>Benutzer</a>
-        <a class='topbar-tab' href='/app/gpx.html' data-page='gpx'>GPX</a>
     </nav>
-    <div class='top-actions'><span class='badge'>No Login Mode</span></div>
+    <div class='top-actions'><span class='badge'>…</span></div>
 </header>
 
 <section class='hero hero--inner reveal'>
@@ -49,60 +58,94 @@
     </button>
 </section>
 
-<main class='app-stage'>
+<main class='app-stage' id='app-stage'>
     <section class='stage-header'>
         <p class='stage-kicker'>Routen</p>
         <h3>Touren, Distanz und Hoehenmeter strukturiert verwalten.</h3>
         <p>Lege neue Routen an, ordne sie einem Benutzer zu und behalte deine Tourdaten im Blick.</p>
     </section>
-    <div class='layout'>
-        <aside class='sidebar card'>
-            <h3>Konzept</h3>
-            <p>Diese Seite verbindet Benutzer mit Strecken und dient als zentrale Routenverwaltung.</p>
-            <p id='global-status' class='status' role='status' aria-live='polite'>Bereit.</p>
-            <ul>
-                <li>Route anlegen</li>
-                <li>Distanz und Hoehenmeter speichern</li>
-                <li>Benutzer zuordnen oder entfernen</li>
-            </ul>
-        </aside>
-        <section class='content'>
-            <section id='view-routes' class='card view'>
-                <h2>Routenverwaltung</h2>
-                <form id='route-form' class='form-grid'>
-                    <label>Name
-                        <input type='text' id='route-name' required>
-                    </label>
-                    <label>Distanz (km)
-                        <input type='number' step='0.1' id='route-distance' required>
-                    </label>
-                    <label>Hoehenmeter
-                        <input type='number' step='1' id='route-elevation' required>
-                    </label>
-                    <label>Benutzer
-                        <select id='route-user'></select>
-                    </label>
-                    <button type='submit' class='primary'>Route speichern</button>
-                </form>
-                <div class='table-wrap'>
-                    <table>
-                        <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Name</th>
-                            <th>km</th>
-                            <th>Hm</th>
-                            <th>Benutzer</th>
-                            <th>Aktion</th>
-                        </tr>
-                        </thead>
-                        <tbody id='routes-table'></tbody>
-                    </table>
+    <section id='view-routes' class='routes-browser view'>
+        <div class='routes-filters'>
+            <label class='field routes-search'>
+                <span class='field__label'>Welche Tour suchst du?</span>
+                <input type='search' id='routes-search' placeholder='Name oder Ort' autocomplete='off'>
+            </label>
+
+            <div class='filter-block'>
+                <p class='filter-title'>Nach Länge filtern</p>
+                <div class='range-dual'>
+                    <div class='range-dual__track'><div class='range-dual__fill' id='routes-range-fill'></div></div>
+                    <input type='range' id='routes-min' min='0' max='1000' step='5' value='0' aria-label='Minimale Länge'>
+                    <input type='range' id='routes-max' min='0' max='1000' step='5' value='1000' aria-label='Maximale Länge'>
                 </div>
-            </section>
-        </section>
-    </div>
+                <div class='range-dual__labels'>
+                    <span id='routes-min-label'>0 km</span>
+                    <span id='routes-max-label'>1000 km</span>
+                </div>
+            </div>
+
+            <div class='filter-block'>
+                <p class='filter-title'>Anzeigen</p>
+                <div class='chip-group' role='group' aria-label='Routen-Filter'>
+                    <button type='button' class='chip active' data-routes-filter='all'>Alle</button>
+                    <button type='button' class='chip' data-routes-filter='favorites'>★ Favoriten</button>
+                </div>
+            </div>
+        </div>
+
+        <div class='routes-bar'>
+            <p id='routes-count' class='routes-count'>Touren werden geladen…</p>
+            <p id='global-status' class='status' role='status' aria-live='polite'>Bereit.</p>
+        </div>
+
+        <div id='routes-grid' class='routes-grid'></div>
+
+        <dialog id='share-dialog' class='share-dialog' aria-labelledby='share-title'>
+            <form method='dialog' class='share-dialog__inner'>
+                <header class='share-dialog__head'>
+                    <h3 id='share-title'>Route teilen</h3>
+                    <button type='submit' class='share-dialog__close' aria-label='Schließen'>✕</button>
+                </header>
+                <p class='share-dialog__name' id='share-route-name'></p>
+                <p class='share-dialog__hint'>Jeder mit diesem Link kann die Route ansehen &ndash; auch ohne Konto.
+                    Angemeldete Fahrer können sie in ihre Routen übernehmen.</p>
+                <div class='share-dialog__qr' id='share-qr' aria-label='QR-Code zum Link'></div>
+                <div class='share-dialog__link'>
+                    <input type='text' id='share-url' readonly aria-label='Link zur Route'>
+                    <button type='button' id='share-copy' class='primary'>Kopieren</button>
+                </div>
+                <div class='share-dialog__actions'>
+                    <button type='button' id='share-native' hidden>📤 Teilen …</button>
+                    <button type='button' id='share-revoke' class='action-danger'>Freigabe beenden</button>
+                </div>
+            </form>
+        </dialog>
+
+        <details class='route-manual card'>
+            <summary>Route manuell anlegen</summary>
+            <form id='route-form' class='form-grid'>
+                <label class='field'>
+                    <span class='field__label'>Name</span>
+                    <input type='text' id='route-name' required>
+                </label>
+                <label class='field'>
+                    <span class='field__label'>Distanz (km)</span>
+                    <input type='number' step='0.1' id='route-distance' required>
+                </label>
+                <label class='field'>
+                    <span class='field__label'>Hoehenmeter</span>
+                    <input type='number' step='1' id='route-elevation' required>
+                </label>
+                <label class='field'>
+                    <span class='field__label'>Benutzer</span>
+                    <select id='route-user'></select>
+                </label>
+                <button type='submit' class='primary'>Route speichern</button>
+            </form>
+        </details>
+    </section>
 </main>
+<script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js' integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=' crossorigin='' defer></script>
 <script src='/app/app.js' defer></script>
 </body>
 </html>

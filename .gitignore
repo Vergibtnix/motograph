@@ -31,3 +31,13 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### OSRM Kartendaten (gross, werden per Skript erzeugt) ###
+osrm-data/
+
+### Lokales HTTPS (scripts/https-setup.ps1) ###
+.env
+certs/
+
+### Pi-Backups (docker-compose.pi.yml) ###
+backups/

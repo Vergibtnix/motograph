@@ -3,10 +3,23 @@
 <head>
     <meta charset='UTF-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
     <title>Motograph - Dashboard</title>
+    <link rel='preconnect' href='https://fonts.googleapis.com'>
+    <link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>
+    <link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,800;1,800&display=swap'>
     <link rel='stylesheet' href='/app/styles.css'>
+    <link rel='stylesheet' href='/app/home.css'>
+    <link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css' integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=' crossorigin=''/>
 </head>
-<body data-page='dashboard'>
+<body data-page='dashboard' class='page-home'>
 <header class='topbar'>
     <div class='brand'>
         <span class='brand-dot' aria-hidden='true'></span>
@@ -19,72 +32,217 @@
         <a class='topbar-tab active' href='/app/index.html' data-page='dashboard'>Dashboard</a>
         <a class='topbar-tab' href='/app/map.html' data-page='map'>Karte</a>
         <a class='topbar-tab' href='/app/routes.html' data-page='routes'>Routen</a>
+        <a class='topbar-tab' href='/app/rides.html' data-page='rides'>Ausfahrten</a>
         <a class='topbar-tab' href='/app/users.html' data-page='users'>Benutzer</a>
-        <a class='topbar-tab' href='/app/gpx.html' data-page='gpx'>GPX</a>
     </nav>
-    <div class='top-actions'><span class='badge'>No Login Mode</span></div>
+    <div class='top-actions'><span class='badge'>…</span></div>
 </header>
 
-<section class='hero reveal'>
-    <div class='hero-copy'>
-        <p class='stage-kicker'>Dashboard</p>
-        <h2>Motorradtouren entdecken, GPX pruefen und alles in einem Cockpit verwalten.</h2>
-        <p>
-            Motograph gibt dir einen klaren Ueberblick ueber Benutzer, Routen und Tourdaten – mit sichtbarem Hintergrundbild,
-            ruhigem Hero und einem Arbeitsbereich, der erst beim Scrollen beginnt.
+<!-- ============ Hero ============ -->
+<section class='home-hero'>
+    <div class='speed-lines' aria-hidden='true'>
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+
+    <div class='home-hero__copy'>
+        <div class='shift-lights' aria-hidden='true'>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <p class='home-kicker'>Tourenplaner &middot; Routenbuch &middot; Cockpit</p>
+
+        <h2 class='home-title' aria-label='Plan die Kurven. Fahr die Tour.'>
+            <span class='ride-in' style='--i:0'>Plan</span>
+            <span class='ride-in' style='--i:1'>die</span>
+            <span class='ride-in accent' style='--i:2'>Kurven.</span><br>
+            <span class='ride-in' style='--i:3'>Fahr</span>
+            <span class='ride-in' style='--i:4'>die</span>
+            <span class='ride-in accent' style='--i:5'>Tour.</span>
+        </h2>
+
+        <p class='home-lead'>
+            Start setzen, Zwischenstopps per Klick, Route speichern &ndash; Motograph ist dein lokales
+            Cockpit fuer Motorradtouren. Ohne Schnickschnack.
         </p>
 
-        <div class='hero-pills' aria-label='Projekt-Highlights'>
-            <span>Touren entdecken</span>
-            <span>GPX Upload</span>
-            <span>Routenverwaltung</span>
-        </div>
-
-        <div class='hero-actions'>
-            <button class='nav-btn primary' data-scroll-to='app-stage' type='button'>Jetzt entdecken</button>
-            <a class='nav-btn' href='/app/routes.html'>Routen ansehen</a>
+        <div class='home-actions'>
+            <a class='btn-throttle' href='/app/map.html'>
+                <span>Tour planen</span>
+                <svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12h13M13 6l6 6-6 6' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>
+            </a>
+            <a class='btn-outline' href='/app/routes.html'>Meine Routen</a>
         </div>
     </div>
 
-
-
-    <button class='scroll-hint' type='button' data-scroll-to='app-stage' aria-label='Zum Inhalt scrollen'>
-        <span>Runterscrollen</span>
-        <span class='scroll-hint__arrow' aria-hidden='true'>↓</span>
+    <button class='wheel-hint' type='button' data-scroll-to='cockpit' aria-label='Zum Cockpit scrollen'>
+        <span class='wheel-hint__wheel' aria-hidden='true'>
+            <svg viewBox='0 0 40 40'>
+                <circle cx='20' cy='20' r='17' fill='none' stroke='currentColor' stroke-width='3'/>
+                <circle cx='20' cy='20' r='4' fill='currentColor'/>
+                <path d='M20 3v13M20 24v13M3 20h13M24 20h13M8 8l9 9M23 23l9 9M32 8l-9 9M17 23l-9 9' stroke='currentColor' stroke-width='1.6'/>
+            </svg>
+        </span>
+        <span>Gas geben</span>
     </button>
 </section>
 
-<main class='app-stage'>
-    <section class='stage-header'>
-        <p class='stage-kicker'>Dashboard</p>
-        <h3>Motograph als zentrales Cockpit fuer Touren, Daten und Routen.</h3>
-        <p>Hier bekommst du den Ueberblick ueber Benutzer, Routen und den aktuellen Stand deines lokalen Motorrad-Cockpits.</p>
-    </section>
-    <div class='layout'>
-        <aside class='sidebar card'>
-            <h3>Konzept</h3>
-            <p>Motograph ist dein lokales Werkzeug fuer Motorradtouren, ohne Login-Zwang und ohne komplizierte Huelle.</p>
-            <p id='global-status' class='status' role='status' aria-live='polite'>Bereit.</p>
-            <ul>
-                <li>Touren entdecken</li>
-                <li>GPX Daten prüfen</li>
-                <li>Routen und Benutzer pflegen</li>
-            </ul>
-        </aside>
-        <section class='content'>
-            <section id='view-dashboard' class='card view'>
-                <h2>Dashboard</h2>
-                <p>Schneller Ueberblick ueber den aktuellen Datenstand.</p>
-                <div class='stats-grid'>
-                    <article class='stat-box'><h3>Benutzer</h3><p id='stat-users'>-</p></article>
-                    <article class='stat-box'><h3>Routen</h3><p id='stat-routes'>-</p></article>
-                    <article class='stat-box'><h3>Gesamtdistanz</h3><p id='stat-distance'>-</p></article>
-                    <article class='stat-box'><h3>Hoehenmeter gesamt</h3><p id='stat-elevation'>-</p></article>
+<main class='home-main'>
+
+    <!-- ============ Cockpit / Tachos ============ -->
+    <section id='cockpit' class='home-section reveal'>
+        <header class='home-section__head'>
+            <p class='stage-kicker'>Cockpit</p>
+            <h3>Deine Zahlen auf einen Blick</h3>
+        </header>
+
+        <div class='gauges'>
+            <article class='gauge' data-gauge='routes'>
+                <svg class='gauge__svg' viewBox='0 0 200 160' aria-hidden='true'>
+                    <path class='gauge__track' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__red' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__value' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <g class='gauge__ticks'></g>
+                    <line class='gauge__needle' x1='100' y1='100' x2='100' y2='34'/>
+                    <circle class='gauge__hub' cx='100' cy='100' r='7'/>
+                </svg>
+                <div class='gauge__readout'>
+                    <strong id='stat-routes'>0</strong>
+                    <span>Routen</span>
                 </div>
-            </section>
-        </section>
-    </div>
+            </article>
+
+            <article class='gauge' data-gauge='distance'>
+                <svg class='gauge__svg' viewBox='0 0 200 160' aria-hidden='true'>
+                    <path class='gauge__track' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__red' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__value' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <g class='gauge__ticks'></g>
+                    <line class='gauge__needle' x1='100' y1='100' x2='100' y2='34'/>
+                    <circle class='gauge__hub' cx='100' cy='100' r='7'/>
+                </svg>
+                <div class='gauge__readout'>
+                    <strong id='stat-distance'>0 km</strong>
+                    <span>Gesamtdistanz</span>
+                </div>
+            </article>
+
+            <article class='gauge' data-gauge='elevation'>
+                <svg class='gauge__svg' viewBox='0 0 200 160' aria-hidden='true'>
+                    <path class='gauge__track' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__red' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__value' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <g class='gauge__ticks'></g>
+                    <line class='gauge__needle' x1='100' y1='100' x2='100' y2='34'/>
+                    <circle class='gauge__hub' cx='100' cy='100' r='7'/>
+                </svg>
+                <div class='gauge__readout'>
+                    <strong id='stat-elevation'>0 hm</strong>
+                    <span>Hoehenmeter</span>
+                </div>
+            </article>
+
+            <article class='gauge' data-gauge='users'>
+                <svg class='gauge__svg' viewBox='0 0 200 160' aria-hidden='true'>
+                    <path class='gauge__track' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__red' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <path class='gauge__value' d='M30.72 140 A80 80 0 1 1 169.28 140' pathLength='100'/>
+                    <g class='gauge__ticks'></g>
+                    <line class='gauge__needle' x1='100' y1='100' x2='100' y2='34'/>
+                    <circle class='gauge__hub' cx='100' cy='100' r='7'/>
+                </svg>
+                <div class='gauge__readout'>
+                    <strong id='stat-users'>0</strong>
+                    <span>Fahrer</span>
+                </div>
+            </article>
+        </div>
+    </section>
+
+    <!-- ============ So geht's: Strasse mit Motorrad ============ -->
+    <section id='so-gehts' class='home-section road-story reveal'>
+        <header class='home-section__head'>
+            <p class='stage-kicker'>So geht's</p>
+            <h3>In drei Kurven zur fertigen Tour</h3>
+        </header>
+
+        <div class='road-wrap'>
+            <svg class='road' viewBox='0 0 1200 300' preserveAspectRatio='xMidYMid meet' aria-hidden='true'>
+                <path id='road-path' class='road__asphalt' d='M-20 220 C180 220 220 80 400 80 S620 230 800 220 S1020 70 1220 90'/>
+                <path class='road__edge' d='M-20 220 C180 220 220 80 400 80 S620 230 800 220 S1020 70 1220 90'/>
+                <path class='road__fill' d='M-20 220 C180 220 220 80 400 80 S620 230 800 220 S1020 70 1220 90'/>
+                <path class='road__lane' d='M-20 220 C180 220 220 80 400 80 S620 230 800 220 S1020 70 1220 90'/>
+                <path id='road-trail' class='road__trail' d='M-20 220 C180 220 220 80 400 80 S620 230 800 220 S1020 70 1220 90'/>
+                <g id='road-bike' class='road__bike'>
+                    <g transform='translate(-34 -44) scale(1.06)'>
+                        <ellipse cx='32' cy='41' rx='26' ry='3' fill='rgba(0,0,0,0.35)'/>
+                        <g class='wheel'><circle cx='12' cy='30' r='9'/><path d='M12 21v18M3 30h18'/></g>
+                        <g class='wheel'><circle cx='52' cy='30' r='9'/><path d='M52 21v18M43 30h18'/></g>
+                        <path class='frame' d='M12 30 L24 17 H37 L45 23 H52 M24 17 L30 30 H41 L45 23 M37 17 L41 9 H47'/>
+                        <circle class='rider-head' cx='31' cy='5' r='4.2'/>
+                        <path class='rider' d='M31 9 L28 17 L36 22 M30 12 L39 12'/>
+                        <circle class='headlight' cx='48' cy='14' r='2'/>
+                    </g>
+                </g>
+            </svg>
+        </div>
+
+        <ol class='road-steps'>
+            <li data-step='0'>
+                <span class='road-steps__num'>1</span>
+                <h4>Start &amp; Ziel setzen</h4>
+                <p>Adresse eintippen &ndash; Vorschlaege kommen automatisch &ndash; oder einfach auf die Karte klicken.</p>
+            </li>
+            <li data-step='1'>
+                <span class='road-steps__num'>2</span>
+                <h4>Kurven einbauen</h4>
+                <p>Zwischenstopps hinzufuegen, per Drag &amp; Drop sortieren und Marker auf die schoensten Strassen ziehen.</p>
+            </li>
+            <li data-step='2'>
+                <span class='road-steps__num'>3</span>
+                <h4>Speichern &amp; losfahren</h4>
+                <p>Route benennen, als Favorit merken und jederzeit wieder auf der Karte oeffnen.</p>
+            </li>
+        </ol>
+    </section>
+
+    <!-- ============ Letzte Touren ============ -->
+    <section class='home-section reveal'>
+        <header class='home-section__head home-section__head--row'>
+            <div>
+                <p class='stage-kicker'>Routenbuch</p>
+                <h3>Deine letzten Touren</h3>
+            </div>
+            <a class='btn-outline btn-outline--small' href='/app/routes.html'>Alle Routen &rarr;</a>
+        </header>
+        <div id='home-routes' class='routes-grid'></div>
+    </section>
+
+    <!-- ============ Abschluss ============ -->
+    <section class='home-cta reveal'>
+        <div class='home-cta__bike' aria-hidden='true'>
+            <svg viewBox='0 0 64 46'>
+                <g class='wheel'><circle cx='12' cy='30' r='9'/><path d='M12 21v18M3 30h18'/></g>
+                <g class='wheel'><circle cx='52' cy='30' r='9'/><path d='M52 21v18M43 30h18'/></g>
+                <path class='frame' d='M12 30 L24 17 H37 L45 23 H52 M24 17 L30 30 H41 L45 23 M37 17 L41 9 H47'/>
+                <circle class='rider-head' cx='31' cy='5' r='4.2'/>
+                <path class='rider' d='M31 9 L28 17 L36 22 M30 12 L39 12'/>
+                <circle class='headlight' cx='48' cy='14' r='2'/>
+            </svg>
+        </div>
+        <h3>Bereit fuer die naechste Kurve?</h3>
+        <p>Oeffne die Karte und plan deine naechste Runde.</p>
+        <a class='btn-throttle' href='/app/map.html'>
+            <span>Zur Karte</span>
+            <svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12h13M13 6l6 6-6 6' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>
+        </a>
+    </section>
+
+    <footer class='home-footer'>
+        <span>Motograph &middot; lokal</span>
+        <span id='global-status' class='status' role='status' aria-live='polite'>Bereit.</span>
+    </footer>
 </main>
+
+<script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js' integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=' crossorigin='' defer></script>
 <script src='/app/app.js' defer></script>
 </body>
 </html>

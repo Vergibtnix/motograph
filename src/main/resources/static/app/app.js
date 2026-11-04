@@ -1,9 +1,13 @@
 const state = {
     users: [],
-    routes: []
+    routes: [],
+    favorites: new Set(),
+    ratings: new Map(),
+    routeFilter: { text: "", minKm: 0, maxKm: Infinity, onlyFavorites: false },
+    cardMaps: []
 };
 
-const views = ["dashboard", "map", "users", "routes", "gpx"];
+const views = ["dashboard", "map", "users", "routes"];
 const currentPage = document.body.dataset.page || "dashboard";
 
 function byId(id) {
@@ -40,8 +44,20 @@ const planner = {
     requestSeq: 0,
     dragId: null,
     defaultCenter: [47.4, 11.3],
-    defaultZoom: 8
+    defaultZoom: 8,
+    poiLayer: null,
+    poiResult: null,
+    poiSeq: 0,
+    hoverMarker: null,
+    routeKm: [],
+    // Tankstellen/Raststaetten im Kartenausschnitt, solange keine Route berechnet ist
+    poiAbort: null,
+    areaPois: { result: null, bounds: null, seq: 0, timer: null, abort: null, pendingBounds: null },
+    weather: { seq: 0, timer: null, points: [], layer: null },
+    live: { watchId: null, lat: null, lng: null, accuracy: null, name: null, nameAt: null, error: null, marker: null, circle: null }
 };
+
+const ROUTE_OPTIONS_KEY = "motograph.routeOptions";
 
 function newStop(label = "") {
     return { id: planner.nextId++, label, lat: null, lng: null };
@@ -74,9 +90,34 @@ function updateSummary() {
     if (pointsNode) pointsNode.textContent = String(points);
     if (distanceNode) distanceNode.textContent = result ? `${toFixedNumber(result.distanceKm)} km` : "0.0 km";
     if (durationNode) durationNode.textContent = result ? formatDuration(result.durationMin) : "-";
+    const elevationNode = byId("map-elevation");
+    if (elevationNode) {
+        elevationNode.textContent = result?.elevationProfile?.length ? `${toFixedNumber(result.elevationGain, 0)} hm` : "-";
+    }
+    const curvinessNode = byId("map-curviness");
+    if (curvinessNode) {
+        const label = curvinessLabel(result?.curviness);
+        curvinessNode.textContent = label ? label.text : "-";
+        curvinessNode.title = label ? `${Math.round(result.curviness)}° Richtungswechsel pro km` : "";
+        curvinessNode.className = label ? `curvy-${label.level}` : "";
+    }
 
     const saveButton = byId("route-save");
     if (saveButton) saveButton.disabled = !result;
+    const driveButton = byId("drive-start");
+    if (driveButton) driveButton.disabled = !result?.geometry?.length;
+}
+
+/**
+ * Kurvigkeit (Grad Richtungsaenderung pro km, siehe GeoUtils.curviness) in Worten.
+ * Gemessen: Autobahn ~26, Garmisch-Innsbruck ueber Land ~140, Timmelsjoch ~370.
+ */
+function curvinessLabel(value) {
+    if (typeof value !== "number" || !(value > 0)) return null;
+    if (value < 40) return { level: 0, text: "kaum Kurven" };
+    if (value < 80) return { level: 1, text: "leicht kurvig" };
+    if (value < 150) return { level: 2, text: "kurvig" };
+    return { level: 3, text: "sehr kurvig" };
 }
 
 // ---------- Stopps-Liste ----------
@@ -107,6 +148,7 @@ function renderStops() {
 
         const input = row.querySelector(".stop-input");
         input.value = stop.label;
+        attachAutocomplete(row, input, stop);
 
         input.addEventListener("input", () => {
             stop.label = input.value;
@@ -157,6 +199,8 @@ function renderStops() {
 
         list.appendChild(row);
     });
+
+    renderTripCard();
 }
 
 function moveStop(fromId, toId) {
@@ -187,18 +231,128 @@ function shortLabel(displayName) {
     return displayName.split(",").slice(0, 2).join(",").trim();
 }
 
-async function geocode(query) {
+async function searchPlaces(query, limit = 5, signal) {
     const response = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=de&q=${encodeURIComponent(query)}`,
-        { headers: { Accept: "application/json" } }
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=${limit}&accept-language=de&q=${encodeURIComponent(query)}`,
+        { headers: { Accept: "application/json" }, signal }
     );
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
     const results = await response.json();
-    if (!Array.isArray(results) || results.length === 0) throw new Error("Kein Treffer gefunden");
+    if (!Array.isArray(results)) return [];
 
-    const match = results[0];
-    return { lat: Number(match.lat), lng: Number(match.lon), label: shortLabel(match.display_name || query) };
+    return results.map((match) => {
+        const full = match.display_name || query;
+        return {
+            lat: Number(match.lat),
+            lng: Number(match.lon),
+            label: shortLabel(full),
+            detail: full.split(",").slice(2).join(",").trim()
+        };
+    });
+}
+
+async function geocode(query) {
+    const results = await searchPlaces(query, 1);
+    if (results.length === 0) throw new Error("Kein Treffer gefunden");
+    return results[0];
+}
+
+// ---------- Autocomplete ----------
+
+function attachAutocomplete(row, input, stop) {
+    const box = document.createElement("ul");
+    box.className = "suggest-list";
+    box.setAttribute("role", "listbox");
+    box.hidden = true;
+    row.appendChild(box);
+
+    let items = [];
+    let active = -1;
+    let timer = null;
+    let controller = null;
+
+    const close = () => {
+        box.hidden = true;
+        active = -1;
+    };
+
+    const highlight = (index) => {
+        active = index;
+        box.querySelectorAll("li").forEach((li, i) => li.classList.toggle("active", i === index));
+    };
+
+    const choose = (item) => {
+        close();
+        setStopPosition(stop, item.lat, item.lng, item.label);
+        setStatus(`Gefunden: ${item.label}`, "ok");
+    };
+
+    const render = () => {
+        box.innerHTML = "";
+        if (items.length === 0) {
+            box.innerHTML = '<li class="suggest-empty">Keine Treffer</li>';
+        }
+        items.forEach((item, index) => {
+            const li = document.createElement("li");
+            li.setAttribute("role", "option");
+            li.innerHTML = '<strong></strong><span></span>';
+            li.querySelector("strong").textContent = item.label;
+            li.querySelector("span").textContent = item.detail;
+            // mousedown statt click, damit das Feld nicht vorher den Fokus verliert
+            li.addEventListener("mousedown", (event) => {
+                event.preventDefault();
+                choose(item);
+            });
+            li.addEventListener("mouseenter", () => highlight(index));
+            box.appendChild(li);
+        });
+        box.hidden = false;
+        active = -1;
+    };
+
+    input.addEventListener("input", () => {
+        window.clearTimeout(timer);
+        controller?.abort();
+        const text = input.value.trim();
+        if (text.length < 3) {
+            items = [];
+            close();
+            return;
+        }
+        // Nominatim erlaubt max. 1 Anfrage pro Sekunde -> entprellen
+        timer = window.setTimeout(async () => {
+            controller = new AbortController();
+            try {
+                items = await searchPlaces(text, 5, controller.signal);
+                if (document.activeElement === input) render();
+            } catch (error) {
+                if (error.name !== "AbortError") close();
+            }
+        }, 450);
+    });
+
+    input.addEventListener("keydown", (event) => {
+        if (box.hidden || items.length === 0) return;
+        if (event.key === "ArrowDown") {
+            event.preventDefault();
+            highlight((active + 1) % items.length);
+        } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            highlight((active - 1 + items.length) % items.length);
+        } else if (event.key === "Enter" && active >= 0) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            choose(items[active]);
+        } else if (event.key === "Escape") {
+            close();
+        }
+    });
+
+    input.addEventListener("blur", () => {
+        window.clearTimeout(timer);
+        close();
+    });
 }
 
 async function reverseGeocode(lat, lng) {
@@ -333,26 +487,1661 @@ async function calculateRoute(fit = true) {
         planner.result = null;
         clearLine();
         updateSummary();
+        routeChanged();
         return;
     }
+
+    // Haengende POI-Abfragen freigeben, damit die Route sofort an die Reihe kommt
+    cancelPoiRequests();
 
     try {
         setStatus("Route wird berechnet...");
         const result = await fetchJson("/api/routing/calculate", {
             method: "POST",
-            body: JSON.stringify({ points: points.map((p) => ({ lat: p.lat, lng: p.lng })) })
+            body: JSON.stringify({ points: points.map((p) => ({ lat: p.lat, lng: p.lng })), ...routingOptions() })
         });
         if (seq !== planner.requestSeq) return; // veraltete Antwort
         planner.result = result;
         drawLine(result.geometry, fit);
         updateSummary();
+        routeChanged();
         setStatus("Route berechnet.", "ok");
     } catch (error) {
         if (seq !== planner.requestSeq) return;
         planner.result = null;
         clearLine();
         updateSummary();
+        routeChanged();
         setStatus(`Routenberechnung fehlgeschlagen: ${error.message}`, "error");
+    }
+}
+
+// Alles, was an der fertigen Strecke haengt, neu aufbauen
+function routeChanged() {
+    const geometry = planner.result?.geometry || [];
+    planner.routeKm = cumulativeKm(geometry);
+    renderElevationProfile();
+    renderRouteOptionsInfo();
+    renderTripCard();
+    loadPois();
+    scheduleWeather();
+}
+
+// ---------- Wetter unterwegs (Open-Meteo ueber /api/weather) ----------
+
+const WEATHER_MAX_DAYS = 16;
+
+/** WMO-Wettercode -> Symbol + Text */
+function weatherInfo(code) {
+    if (code == null) return { icon: "·", text: "unbekannt" };
+    if (code === 0) return { icon: "☀️", text: "klar" };
+    if (code === 1) return { icon: "🌤", text: "überwiegend klar" };
+    if (code === 2) return { icon: "⛅", text: "teils bewölkt" };
+    if (code === 3) return { icon: "☁️", text: "bedeckt" };
+    if (code === 45 || code === 48) return { icon: "🌫", text: "Nebel" };
+    if (code >= 51 && code <= 57) return { icon: "🌦", text: "Nieselregen" };
+    if (code === 66 || code === 67) return { icon: "🧊", text: "gefrierender Regen" };
+    if (code >= 61 && code <= 65) return { icon: "🌧", text: "Regen" };
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { icon: "🌨", text: "Schnee" };
+    if (code >= 80 && code <= 82) return { icon: "🌧", text: "Regenschauer" };
+    if (code >= 95) return { icon: "⛈", text: "Gewitter" };
+    return { icon: "☁️", text: "wechselhaft" };
+}
+
+function formatClock(ms) {
+    return new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Naechste Viertelstunde */
+function defaultDeparture() {
+    const quarter = 15 * 60 * 1000;
+    return Math.ceil(Date.now() / quarter) * quarter;
+}
+
+/** ms -> "YYYY-MM-DDTHH:MM" in Ortszeit (Format von input[type=datetime-local]) */
+function toLocalInputValue(ms) {
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function departureTime() {
+    const value = byId("depart-at")?.value;
+    const parsed = value ? new Date(value).getTime() : NaN;
+    return Number.isNaN(parsed) ? Date.now() : parsed;
+}
+
+/** Fahrminuten bis Streckenkilometer km (gleichmaessig ueber die Gesamtdauer verteilt) */
+function minutesAtKm(km) {
+    const total = planner.routeKm.at(-1) || 0;
+    return total && planner.result ? planner.result.durationMin * km / total : 0;
+}
+
+/** Halte + etwa alle 30 Fahrminuten ein Punkt dazwischen (hoechstens 30 insgesamt) */
+function weatherSamples() {
+    const result = planner.result;
+    if (!result?.geometry?.length || !planner.routeKm.length) return [];
+
+    const totalKm = planner.routeKm.at(-1);
+    const samples = stopPositions()
+        .filter((p) => p.km != null)
+        .map((p) => ({ kind: "stop", index: p.index, km: p.km }));
+
+    const stepMin = Math.max(30, result.durationMin / 12);
+    for (let minutes = stepMin; minutes < result.durationMin - stepMin / 2; minutes += stepMin) {
+        const km = totalKm * minutes / result.durationMin;
+        if (samples.some((s) => Math.abs(s.km - km) < 5)) continue;
+        samples.push({ kind: "along", km });
+    }
+
+    const departure = departureTime();
+    return samples.slice(0, 30).map((sample) => {
+        const [lat, lng] = pointAtKm(sample.km);
+        return { ...sample, lat, lng, at: departure + minutesAtKm(sample.km) * 60000 };
+    });
+}
+
+function scheduleWeather() {
+    if (!byId("weather-info")) return;
+    window.clearTimeout(planner.weather.timer);
+    planner.weather.timer = window.setTimeout(loadWeather, 600);
+}
+
+async function loadWeather() {
+    const seq = ++planner.weather.seq;
+    const samples = weatherSamples();
+    if (!samples.length) {
+        planner.weather.points = [];
+        renderWeather();
+        return;
+    }
+
+    // Weiter als 16 Tage voraus gibt es keine Vorhersage; gar nicht erst fragen
+    const daysAhead = (samples[0].at - Date.now()) / 86400000;
+    if (daysAhead > WEATHER_MAX_DAYS - 1) {
+        planner.weather.points = [];
+        renderWeather(`🗓 Wettervorhersage gibt es erst ca. ${WEATHER_MAX_DAYS} Tage vor der Abfahrt.`);
+        return;
+    }
+
+    try {
+        const forecast = await fetchJson("/api/weather", {
+            method: "POST",
+            body: JSON.stringify({
+                points: samples.map((s) => ({ lat: s.lat, lng: s.lng, time: Math.round(s.at / 1000) }))
+            })
+        });
+        if (seq !== planner.weather.seq) return;
+        planner.weather.points = samples.map((s, i) => ({ ...s, weather: forecast[i] }));
+        renderWeather();
+    } catch (error) {
+        if (seq !== planner.weather.seq) return;
+        planner.weather.points = [];
+        renderWeather(`Wetter nicht verfügbar: ${error.message}`);
+    }
+}
+
+function weatherShort(w) {
+    if (!w?.available) return "";
+    const parts = [`${weatherInfo(w.weatherCode).icon} ${Math.round(w.temperature)} °C`];
+    if (w.precipitationProbability != null) parts.push(`${w.precipitationProbability} % Regen`);
+    return parts.join(" · ");
+}
+
+function renderWeather(message = "") {
+    const info = byId("weather-info");
+    const stat = byId("map-weather");
+    if (!info) return;
+
+    planner.weather.layer?.remove();
+    planner.weather.layer = null;
+
+    const points = planner.weather.points.filter((p) => p.weather?.available);
+    if (!points.length) {
+        info.hidden = !message;
+        info.className = "poi-info";
+        info.textContent = message;
+        if (stat) stat.textContent = "-";
+        renderTripCard();
+        return;
+    }
+
+    // Kleine Wetter-Marker zwischen den Halten (die Halte zeigen ihr Wetter in der Unterwegs-Karte)
+    if (planner.map) {
+        planner.weather.layer = L.layerGroup(points.filter((p) => p.kind === "along").map((p) => {
+            const w = p.weather;
+            const icon = L.divIcon({
+                className: "",
+                html: `<div class="weather-marker">${weatherInfo(w.weatherCode).icon}<span>${Math.round(w.temperature)}°</span></div>`,
+                iconSize: [54, 24],
+                iconAnchor: [27, 12]
+            });
+            const tip = `ca. ${formatClock(p.at)} · km ${toFixedNumber(p.km, 0)}<br>${weatherInfo(w.weatherCode).text}, `
+                + `${toFixedNumber(w.temperature)} °C<br>Regen ${w.precipitationProbability ?? "?"} %`
+                + (w.windGusts != null ? `, Böen ${Math.round(w.windGusts)} km/h` : "");
+            return L.marker([p.lat, p.lng], { icon, keyboard: false }).bindTooltip(tip, { direction: "top" });
+        })).addTo(planner.map);
+    }
+
+    const temps = points.map((p) => p.weather.temperature);
+    const min = Math.round(Math.min(...temps));
+    const max = Math.round(Math.max(...temps));
+    const rainy = points.find((p) => (p.weather.precipitationProbability ?? 0) >= 50);
+    const wettest = points.reduce((a, b) => ((b.weather.precipitationProbability ?? 0) > (a.weather.precipitationProbability ?? 0) ? b : a));
+    const gusty = points.reduce((a, b) => ((b.weather.windGusts ?? 0) > (a.weather.windGusts ?? 0) ? b : a));
+    const coldest = points.reduce((a, b) => (b.weather.temperature < a.weather.temperature ? b : a));
+
+    const warnings = [];
+    if (rainy) {
+        warnings.push(`🌧 Regen wahrscheinlich (${rainy.weather.precipitationProbability} %) ab ca. ${formatClock(rainy.at)} bei km ${toFixedNumber(rainy.km, 0)}.`);
+    }
+    if ((gusty.weather.windGusts ?? 0) >= 60) {
+        warnings.push(`💨 Sturmböen bis ${Math.round(gusty.weather.windGusts)} km/h um ${formatClock(gusty.at)}.`);
+    }
+    if (coldest.weather.temperature <= 3) {
+        warnings.push(`❄ Glättegefahr: nur ${toFixedNumber(coldest.weather.temperature)} °C um ${formatClock(coldest.at)}.`);
+    }
+
+    const range = min === max ? `${min} °C` : `${min}–${max} °C`;
+    if (stat) {
+        stat.textContent = `${weatherInfo(wettest.weather.weatherCode).icon} ${range}`;
+        stat.title = rainy ? "Regen wahrscheinlich" : "Unterwegs trocken";
+    }
+    info.hidden = false;
+    info.className = warnings.length ? "poi-info warn" : "poi-info";
+    info.textContent = warnings.length
+        ? warnings.join(" ")
+        : `Unterwegs ${range}, Regenrisiko höchstens ${wettest.weather.precipitationProbability ?? 0} %. Gute Fahrt!`;
+    renderTripCard();
+}
+
+// ---------- Streckenoptionen (Autobahn / Maut) ----------
+
+function routingOptions() {
+    return {
+        avoidMotorways: byId("avoid-motorway")?.checked ?? false,
+        avoidTolls: byId("avoid-toll")?.checked ?? false,
+        curvy: byId("curvy")?.checked ?? false
+    };
+}
+
+function restoreRoutingOptions() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(ROUTE_OPTIONS_KEY) || "{}");
+        if (byId("avoid-motorway")) byId("avoid-motorway").checked = Boolean(saved.avoidMotorways);
+        if (byId("avoid-toll")) byId("avoid-toll").checked = Boolean(saved.avoidTolls);
+        if (byId("curvy")) byId("curvy").checked = Boolean(saved.curvy);
+    } catch {
+        // ohne gespeicherte Einstellung einfach mit allem rechnen
+    }
+}
+
+function saveRoutingOptions() {
+    try {
+        localStorage.setItem(ROUTE_OPTIONS_KEY, JSON.stringify(routingOptions()));
+    } catch {
+        // nicht schlimm, gilt dann nur fuer diese Sitzung
+    }
+}
+
+// Nicht immer gibt es einen Weg ganz ohne Autobahn/Maut (z.B. Tunnel, Grenzuebergaenge)
+function renderRouteOptionsInfo() {
+    const info = byId("route-options-info");
+    if (!info) return;
+
+    const result = planner.result;
+    const options = routingOptions();
+    const missed = [];
+    if (result && options.avoidMotorways && result.hasMotorway) missed.push("Autobahn");
+    if (result && options.avoidTolls && result.hasToll) missed.push("Mautstrecke");
+
+    const lines = [];
+    if (missed.length) lines.push(`⚠ Ließ sich nicht ganz vermeiden: ${missed.join(" und ")} auf der Route.`);
+    // Valhalla liefert Alternativrouten nur ohne Zwischenstopps
+    if (result && options.curvy && planner.stops.filter(hasCoords).length > 2) {
+        lines.push("〰 Mit Zwischenstopps werden nur Autobahnen gemieden. Für die kurvigste Variante Start und Ziel ohne Stopps planen oder eine Rundtour erzeugen.");
+    }
+
+    info.hidden = lines.length === 0;
+    info.textContent = lines.join(" ");
+}
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+    const toRad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * toRad;
+    const dLng = (lng2 - lng1) * toRad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+/** geometry = [[lng, lat], ...] -> Streckenkilometer je Punkt */
+function cumulativeKm(geometry) {
+    const km = geometry.length ? [0] : [];
+    for (let i = 1; i < geometry.length; i++) {
+        const [lng1, lat1] = geometry[i - 1];
+        const [lng2, lat2] = geometry[i];
+        km.push(km[i - 1] + haversineKm(lat1, lng1, lat2, lng2));
+    }
+    return km;
+}
+
+/** Position bei Streckenkilometer km -> [lat, lng] */
+function pointAtKm(km) {
+    const geometry = planner.result?.geometry;
+    const cumulative = planner.routeKm;
+    if (!geometry?.length) return null;
+
+    let i = cumulative.findIndex((value) => value >= km);
+    if (i <= 0) i = i === 0 ? 0 : cumulative.length - 1;
+    if (i === 0) return [geometry[0][1], geometry[0][0]];
+
+    const span = cumulative[i] - cumulative[i - 1] || 1;
+    const t = (km - cumulative[i - 1]) / span;
+    const [lng1, lat1] = geometry[i - 1];
+    const [lng2, lat2] = geometry[i];
+    return [lat1 + (lat2 - lat1) * t, lng1 + (lng2 - lng1) * t];
+}
+
+// ---------- Hoehenprofil ----------
+
+function renderElevationProfile() {
+    const panel = byId("elevation-panel");
+    const svg = byId("elevation-svg");
+    if (!panel || !svg) return;
+
+    const profile = planner.result?.elevationProfile || [];
+    if (profile.length < 2) {
+        panel.hidden = true;
+        hideElevationHover();
+        return;
+    }
+
+    const heights = profile.map(([, ele]) => ele);
+    const minEle = Math.min(...heights);
+    const maxEle = Math.max(...heights);
+    const totalKm = profile[profile.length - 1][0] || 1;
+    // etwas Luft ober- und unterhalb, flache Strecken nicht kuenstlich aufblasen
+    const pad = Math.max(30, (maxEle - minEle) * 0.12);
+    const low = Math.max(0, minEle - pad);
+    const high = maxEle + pad;
+
+    const width = 1000;
+    const height = 200;
+    const x = (km) => (km / totalKm) * width;
+    const y = (ele) => height - ((ele - low) / (high - low)) * height;
+
+    const line = profile.map(([km, ele], i) => `${i ? "L" : "M"}${x(km).toFixed(1)} ${y(ele).toFixed(1)}`).join(" ");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.innerHTML = `
+        <defs>
+            <linearGradient id="elevation-fill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#f97316" stop-opacity="0.55"/>
+                <stop offset="100%" stop-color="#f97316" stop-opacity="0.04"/>
+            </linearGradient>
+        </defs>
+        <path d="${line} L${width} ${height} L0 ${height} Z" fill="url(#elevation-fill)"/>
+        <path d="${line}" fill="none" stroke="#fb923c" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+    `;
+
+    const result = planner.result;
+    byId("elevation-summary").textContent =
+        `↑ ${toFixedNumber(result.elevationGain, 0)} hm  ↓ ${toFixedNumber(result.elevationLoss || 0, 0)} hm  ·  ${Math.round(minEle)}–${Math.round(maxEle)} m`;
+    panel.hidden = false;
+}
+
+function hideElevationHover() {
+    byId("elevation-cursor")?.setAttribute("hidden", "");
+    byId("elevation-tip")?.setAttribute("hidden", "");
+    planner.hoverMarker?.remove();
+    planner.hoverMarker = null;
+}
+
+function wireElevationPanel() {
+    const chart = byId("elevation-chart");
+    if (!chart) return;
+
+    byId("elevation-toggle").addEventListener("click", () => {
+        byId("elevation-panel").classList.toggle("collapsed");
+    });
+
+    chart.addEventListener("pointermove", (event) => {
+        const profile = planner.result?.elevationProfile;
+        if (!profile?.length) return;
+
+        const rect = chart.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+        const km = ratio * profile[profile.length - 1][0];
+        const nearest = profile.reduce((best, p) => (Math.abs(p[0] - km) < Math.abs(best[0] - km) ? p : best));
+
+        const cursor = byId("elevation-cursor");
+        const tip = byId("elevation-tip");
+        cursor.hidden = false;
+        tip.hidden = false;
+        cursor.style.left = `${ratio * 100}%`;
+        tip.style.left = `${Math.min(Math.max(ratio * 100, 8), 92)}%`;
+        tip.textContent = `km ${toFixedNumber(km)} · ${Math.round(nearest[1])} m`;
+
+        const position = pointAtKm(km);
+        if (!position || !planner.map) return;
+        if (!planner.hoverMarker) {
+            planner.hoverMarker = L.circleMarker(position, {
+                radius: 7, color: "#fff", weight: 3, fillColor: "#f97316", fillOpacity: 1, interactive: false
+            }).addTo(planner.map);
+        } else {
+            planner.hoverMarker.setLatLng(position);
+        }
+    });
+    chart.addEventListener("pointerleave", hideElevationHover);
+}
+
+// ---------- Tankstellen, Raststaetten & Paesse ----------
+
+const POI_STYLE = {
+    fuel: { icon: "⛽", name: "Tankstelle" },
+    services: { icon: "☕", name: "Raststätte" },
+    rest_area: { icon: "🅿", name: "Rastplatz" },
+    pass: { icon: "⛰", name: "Pass" }
+};
+
+// Darunter waere der Ausschnitt zu gross fuer eine Overpass-Abfrage
+const AREA_POI_MIN_ZOOM = 12;
+
+function poiIcon(type) {
+    return L.divIcon({
+        className: "",
+        html: `<div class="poi-marker ${type}">${POI_STYLE[type].icon}</div>`,
+        iconSize: [26, 26],
+        iconAnchor: [13, 13]
+    });
+}
+
+function poiVisible(type) {
+    if (type === "fuel") return byId("poi-fuel").checked;
+    if (type === "pass") return byId("poi-pass").checked;
+    return byId("poi-rest").checked;
+}
+
+function renderPois() {
+    if (!planner.map) return;
+    if (!planner.poiLayer) planner.poiLayer = L.layerGroup().addTo(planner.map);
+    planner.poiLayer.clearLayers();
+
+    const info = byId("poi-info");
+    const alongRoute = Boolean(planner.result);
+    const data = alongRoute ? planner.poiResult : planner.areaPois.result;
+    if (!data) return;
+
+    if (!data.available) {
+        info.hidden = false;
+        info.className = "poi-info warn";
+        info.innerHTML = 'OpenStreetMap-Server gerade ausgelastet. <button type="button" class="link-btn" id="poi-retry">Erneut versuchen</button>';
+        byId("poi-retry").addEventListener("click", () => (alongRoute ? loadPois(true) : loadAreaPois(true)));
+        return;
+    }
+
+    data.pois
+        .filter((poi) => poiVisible(poi.type))
+        .forEach((poi) => {
+            const style = POI_STYLE[poi.type];
+            const ele = poi.type === "pass" && poi.ele ? ` (${Math.round(poi.ele)} m)` : "";
+            const km = poi.km != null ? ` · km ${toFixedNumber(poi.km)}` : "";
+            L.marker([poi.lat, poi.lng], { icon: poiIcon(poi.type), keyboard: false })
+                .bindTooltip(`${style.icon} ${poi.name || style.name}${ele}${km}`, { direction: "top", offset: [0, -12] })
+                .addTo(planner.poiLayer);
+        });
+
+    const count = (...types) => data.pois.filter((p) => types.includes(p.type)).length;
+    const fuelCount = count("fuel");
+    const restCount = count("services", "rest_area");
+    const passCount = count("pass");
+
+    if (!alongRoute) {
+        info.hidden = false;
+        info.className = "poi-info";
+        info.textContent = `${fuelCount} Tankstellen · ${restCount} Raststätten/Rastplätze im Kartenausschnitt`;
+        return;
+    }
+
+    const gap = data.longestFuelGap;
+    const parts = [`${fuelCount} Tankstellen`, `${restCount} Raststätten/Rastplätze`, `${passCount} ${passCount === 1 ? "Pass" : "Paesse"}`];
+
+    info.hidden = false;
+    if (gap && gap.lengthKm >= 150) {
+        info.className = "poi-info warn";
+        info.textContent = `⚠ Zwischen km ${Math.round(gap.fromKm)} und km ${Math.round(gap.toKm)} keine Tankstelle (${Math.round(gap.lengthKm)} km) – vorher volltanken! · ${parts.join(" · ")}`;
+    } else {
+        info.className = "poi-info";
+        info.textContent = `${parts.join(" · ")} entlang der Route${gap ? ` · max. ${Math.round(gap.lengthKm)} km ohne Tankstelle` : ""}`;
+    }
+}
+
+async function loadPois(force = false) {
+    const info = byId("poi-info");
+    if (!info) return;
+
+    cancelPoiRequests();
+    const seq = planner.poiSeq;
+    const geometry = planner.result?.geometry;
+    planner.poiResult = null;
+    renderPois();
+
+    if (!geometry?.length) {
+        loadAreaPois();
+        return;
+    }
+
+    const wanted = ["poi-fuel", "poi-rest", "poi-pass"].some((id) => byId(id).checked);
+    if (!wanted && !force) {
+        info.hidden = true;
+        return;
+    }
+
+    info.hidden = false;
+    info.className = "poi-info";
+    info.textContent = "Suche Tankstellen, Raststätten und Paesse entlang der Route...";
+
+    planner.poiAbort = new AbortController();
+    try {
+        const result = await fetchJson("/api/routing/pois", {
+            method: "POST",
+            body: JSON.stringify({ geometry }),
+            signal: planner.poiAbort.signal
+        });
+        if (seq !== planner.poiSeq) return;
+        planner.poiResult = result;
+    } catch (error) {
+        if (seq !== planner.poiSeq) return;
+        planner.poiResult = { available: false, pois: [] };
+    }
+    renderPois();
+}
+
+// Laufende POI-Abfragen abbrechen. Wichtig: Der Browser haelt nur ~6 Verbindungen pro Server offen;
+// haengende Overpass-Abfragen wuerden sonst die Routenberechnung blockieren.
+function cancelPoiRequests() {
+    planner.poiSeq++;
+    planner.poiAbort?.abort();
+    planner.poiAbort = null;
+
+    const area = planner.areaPois;
+    area.seq++;
+    area.abort?.abort();
+    area.abort = null;
+    area.pendingBounds = null;
+}
+
+// Auf ein 0,05°-Raster runden: fast gleiche Ausschnitte ergeben dieselbe Abfrage, dann greift der Server-Cache
+function snapBounds(bounds) {
+    const step = 0.05;
+    const down = (value) => Math.floor(value / step) * step;
+    const up = (value) => Math.ceil(value / step) * step;
+    return L.latLngBounds(
+        [down(bounds.getSouth()), down(bounds.getWest())],
+        [up(bounds.getNorth()), up(bounds.getEast())]
+    );
+}
+
+function scheduleAreaPois() {
+    window.clearTimeout(planner.areaPois.timer);
+    planner.areaPois.timer = window.setTimeout(() => loadAreaPois(), 600);
+}
+
+async function loadAreaPois(force = false) {
+    const info = byId("poi-info");
+    const area = planner.areaPois;
+    if (!planner.map || !info || planner.result) return;
+
+    if (!byId("poi-fuel").checked && !byId("poi-rest").checked) {
+        renderPois();
+        info.hidden = true;
+        return;
+    }
+
+    if (planner.map.getZoom() < AREA_POI_MIN_ZOOM) {
+        cancelPoiRequests();
+        area.result = null;
+        area.bounds = null;
+        renderPois();
+        info.hidden = false;
+        info.className = "poi-info";
+        info.textContent = "Näher heranzoomen, um Tankstellen und Raststätten zu sehen.";
+        return;
+    }
+
+    // Etwas mehr als sichtbar laden, damit nicht jedes kleine Verschieben eine neue Abfrage ausloest
+    const view = planner.map.getBounds();
+    if (!force && area.result?.available && area.bounds?.contains(view)) {
+        renderPois();
+        return;
+    }
+
+    // Laeuft schon eine Abfrage, die den Ausschnitt abdeckt? Dann nicht noch eine starten
+    if (!force && area.pendingBounds?.contains(view)) return;
+
+    cancelPoiRequests();
+    const bounds = snapBounds(view.pad(0.25));
+    const seq = area.seq;
+    area.pendingBounds = bounds;
+    area.abort = new AbortController();
+    info.hidden = false;
+    info.className = "poi-info";
+    info.textContent = "Suche Tankstellen und Raststätten im Kartenausschnitt...";
+
+    try {
+        const result = await fetchJson("/api/routing/pois/area", {
+            method: "POST",
+            body: JSON.stringify({
+                south: bounds.getSouth(),
+                west: bounds.getWest(),
+                north: bounds.getNorth(),
+                east: bounds.getEast()
+            }),
+            signal: area.abort.signal
+        });
+        if (seq !== area.seq) return;
+        area.result = result;
+        area.bounds = result.available ? bounds : null;
+    } catch {
+        if (seq !== area.seq) return;
+        area.result = { available: false, pois: [] };
+        area.bounds = null;
+    }
+    area.pendingBounds = null;
+    area.abort = null;
+    if (!planner.result) renderPois();
+}
+
+// ---------- Unterwegs: Standort & Halte ----------
+
+/** Naechster Routenpunkt ab Index from: Streckenkilometer und Abstand zur Route */
+function nearestOnRoute(lat, lng, from = 0) {
+    const geometry = planner.result?.geometry || [];
+    let best = Infinity;
+    let bestIndex = -1;
+    for (let i = from; i < geometry.length; i++) {
+        const distance = haversineKm(lat, lng, geometry[i][1], geometry[i][0]);
+        if (distance < best) {
+            best = distance;
+            bestIndex = i;
+        }
+    }
+    return { index: bestIndex, km: bestIndex >= 0 ? planner.routeKm[bestIndex] : null, offKm: best };
+}
+
+// Halte der Reihe nach auf die Strecke legen (vorwaerts suchen, damit bei Rundtouren das Ziel nicht bei km 0 landet)
+function stopPositions() {
+    const hasRoute = Boolean(planner.result?.geometry?.length);
+    let from = 0;
+    return planner.stops
+        .map((stop, index) => ({ stop, index }))
+        .filter(({ stop }) => hasCoords(stop))
+        .map((entry) => {
+            if (!hasRoute) return { ...entry, km: null };
+            const hit = nearestOnRoute(entry.stop.lat, entry.stop.lng, from);
+            from = Math.max(hit.index, 0);
+            return { ...entry, km: hit.km };
+        });
+}
+
+function renderTripCard() {
+    const list = byId("trip-stops");
+    if (!list) return;
+
+    const live = planner.live;
+    const total = planner.stops.length;
+    const positions = stopPositions();
+    const routeKmTotal = planner.routeKm.at(-1) || 0;
+    const minutesAt = (km) => (routeKmTotal ? planner.result.durationMin * km / routeKmTotal : 0);
+
+    // Wo auf der Route bin ich gerade? Mehr als 1 km daneben gilt als "abseits"
+    let hereKm = null;
+    if (live.lat != null && planner.result) {
+        const hit = nearestOnRoute(live.lat, live.lng);
+        if (hit.offKm <= 1) hereKm = hit.km;
+    }
+    const next = hereKm == null ? null : positions.find((p) => p.km != null && p.km > hereKm + 0.2);
+
+    list.innerHTML = "";
+    if (!positions.length) {
+        const empty = document.createElement("li");
+        empty.className = "trip-empty";
+        empty.textContent = "Noch keine Halte gesetzt.";
+        list.appendChild(empty);
+    }
+
+    positions.forEach((position) => {
+        const { stop, index, km } = position;
+        let detail = "";
+        if (km != null && hereKm != null && km > hereKm + 0.2) {
+            detail = `noch ${toFixedNumber(km - hereKm)} km · ${formatDuration(minutesAt(km) - minutesAt(hereKm))}`;
+        } else if (km != null && hereKm != null) {
+            detail = "erreicht";
+        } else if (km != null) {
+            detail = km < 0.05 ? "Start" : `km ${toFixedNumber(km)} · ${formatDuration(minutesAt(km))}`;
+        }
+        if (hereKm == null && live.lat != null) {
+            const air = haversineKm(live.lat, live.lng, stop.lat, stop.lng);
+            detail += `${detail ? " · " : ""}${toFixedNumber(air)} km Luftlinie`;
+        }
+
+        const item = document.createElement("li");
+        item.className = `trip-stop ${stopRole(index, total)}`;
+        if (position === next) item.classList.add("next");
+        if (detail === "erreicht") item.classList.add("done");
+        item.innerHTML = `<span class="stop-badge">${String.fromCharCode(65 + index)}</span><div><strong></strong><span class="trip-detail"></span><span class="trip-weather"></span></div>`;
+        item.querySelector("strong").textContent = shortLabel(stop.label || "Punkt");
+        item.querySelector(".trip-detail").textContent = detail;
+        const stopWeather = planner.weather.points.find((p) => p.kind === "stop" && p.index === index);
+        if (stopWeather?.weather?.available) {
+            item.querySelector(".trip-weather").textContent = `${weatherShort(stopWeather.weather)} · an ca. ${formatClock(stopWeather.at)}`;
+            item.querySelector(".trip-weather").title = weatherInfo(stopWeather.weather.weatherCode).text;
+        }
+        item.title = "Auf der Karte zeigen";
+        item.addEventListener("click", () => planner.map?.setView([stop.lat, stop.lng], Math.max(planner.map.getZoom(), 13)));
+        list.appendChild(item);
+    });
+
+    const hereName = byId("trip-here-name");
+    const hereDetail = byId("trip-here-detail");
+    if (live.lat == null) {
+        hereName.textContent = live.error || (live.watchId != null ? "Wird ermittelt..." : "Noch nicht ermittelt");
+        hereDetail.textContent = "";
+    } else {
+        hereName.textContent = live.name || `${live.lat.toFixed(4)}, ${live.lng.toFixed(4)}`;
+        if (next) {
+            hereDetail.textContent = `Nächster Halt ${String.fromCharCode(65 + next.index)} in ${toFixedNumber(next.km - hereKm)} km`;
+        } else if (hereKm != null) {
+            hereDetail.textContent = "Auf der Route";
+        } else if (planner.result) {
+            hereDetail.textContent = "Abseits der Route";
+        } else {
+            hereDetail.textContent = `Genauigkeit ± ${Math.round(live.accuracy)} m`;
+        }
+    }
+    byId("trip-live").textContent = live.watchId != null ? "Stopp" : "Anzeigen";
+}
+
+function toggleLiveLocation() {
+    const live = planner.live;
+    if (live.watchId != null) {
+        stopLiveLocation();
+        return;
+    }
+    if (!navigator.geolocation) {
+        live.error = "Vom Browser nicht unterstützt";
+        renderTripCard();
+        return;
+    }
+
+    live.error = null;
+    live.watchId = navigator.geolocation.watchPosition(
+        onLivePosition,
+        (error) => {
+            stopLiveLocation();
+            live.error = error.code === error.PERMISSION_DENIED ? "Standortfreigabe verweigert" : "Standort nicht verfügbar";
+            renderTripCard();
+            if (drive.active) renderDrive();
+        },
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
+    );
+    renderTripCard();
+}
+
+function stopLiveLocation() {
+    const live = planner.live;
+    if (live.watchId != null) navigator.geolocation.clearWatch(live.watchId);
+    live.marker?.remove();
+    live.circle?.remove();
+    Object.assign(live, { watchId: null, lat: null, lng: null, accuracy: null, name: null, nameAt: null, marker: null, circle: null });
+    renderTripCard();
+}
+
+async function onLivePosition(position) {
+    const live = planner.live;
+    const { latitude: lat, longitude: lng, accuracy } = position.coords;
+    const firstFix = live.lat == null;
+    Object.assign(live, { lat, lng, accuracy, error: null });
+
+    if (planner.map) {
+        if (!live.marker) {
+            live.circle = L.circle([lat, lng], { radius: accuracy, color: "#2563eb", weight: 1, fillOpacity: 0.12, interactive: false }).addTo(planner.map);
+            live.marker = L.circleMarker([lat, lng], { radius: 7, color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 })
+                .bindTooltip("Dein Standort", { direction: "top" })
+                .addTo(planner.map);
+        } else {
+            live.marker.setLatLng([lat, lng]);
+            live.circle.setLatLng([lat, lng]).setRadius(accuracy);
+        }
+        // Nur hinspringen, wenn noch nichts geplant ist
+        if (firstFix && !planner.stops.some(hasCoords) && !drive.active) {
+            planner.map.setView([lat, lng], Math.max(planner.map.getZoom(), 13));
+        }
+        // In der Fahreransicht zeigt der Navigationspfeil den Standort
+        if (drive.active) {
+            live.marker.remove();
+            live.circle.remove();
+        }
+    }
+    if (drive.active && !drive.simTimer) handleDrivePosition(position.coords, position.timestamp);
+    renderTripCard();
+
+    // Ortsnamen nur bei groesseren Bewegungen neu holen (Nominatim: max. 1 Anfrage pro Sekunde)
+    if (!live.nameAt || haversineKm(live.nameAt.lat, live.nameAt.lng, lat, lng) > 0.5) {
+        live.nameAt = { lat, lng };
+        const name = await reverseGeocode(lat, lng);
+        if (name && live.lat != null) {
+            live.name = name;
+            renderTripCard();
+        }
+    }
+}
+
+// War der Standort schon einmal freigegeben, gleich mitlaufen lassen (sonst erst auf Klick fragen)
+function autoStartLiveLocation() {
+    navigator.permissions?.query({ name: "geolocation" })
+        .then((status) => {
+            if (status.state === "granted" && planner.live.watchId == null) toggleLiveLocation();
+        })
+        .catch(() => {});
+}
+
+// ---------- Navigation (Fahreransicht wie bei Google Maps) ----------
+
+const drive = {
+    active: false,
+    // { geometry, km, totalKm, durationMin, steps: [{..., km}], targets: [{lat, lng, label, km}] }
+    route: null,
+    progressKm: 0,
+    progressIndex: 0,
+    hasFix: false,
+    shown: null,          // [lat, lng] des Navigationspfeils
+    lastFix: null,        // { lat, lng, time }
+    speedKmh: null,
+    onRoute: true,
+    follow: true,
+    headingUp: true,
+    heading: 0,           // fortlaufend (nicht auf 0-360 begrenzt), damit die Karte nicht einmal herumwirbelt
+    offCount: 0,
+    rerouting: false,
+    lastRerouteAt: 0,
+    generation: 0,
+    announced: new Set(),
+    arrived: false,
+    muted: false,
+    wakeLock: null,
+    size: 0,
+    view: { w: 0, h: 0 },
+    mapOptions: null,
+    layers: { done: null, casing: null, line: null, marker: null },
+    simTimer: null,
+    simKm: 0
+};
+
+const DRIVE_PREFS_KEY = "motograph.drive";
+const DRIVE_CENTER_Y = 0.68; // Fahrer sitzt im unteren Drittel, damit man mehr von der Strecke voraus sieht
+const DRIVE_ZOOM = 17;
+
+const DRIVE_SIGN_TEXT = {
+    depart: "Losfahren",
+    straight: "Geradeaus",
+    "slight-right": "Leicht rechts",
+    right: "Rechts abbiegen",
+    "sharp-right": "Scharf rechts",
+    "slight-left": "Leicht links",
+    left: "Links abbiegen",
+    "sharp-left": "Scharf links",
+    uturn: "Wenden",
+    roundabout: "Kreisverkehr",
+    waypoint: "Zwischenstopp",
+    arrive: "Ziel"
+};
+
+const DRIVE_SIGN_ANGLE = {
+    depart: 0, straight: 0,
+    "slight-right": 45, right: 90, "sharp-right": 135,
+    "slight-left": -45, left: -90, "sharp-left": -135
+};
+
+function driveIconSvg(sign, exit) {
+    const open = '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">';
+    if (sign === "arrive" || sign === "waypoint") {
+        return `${open}<path d="M24 44S12 31.5 12 23a12 12 0 0 1 24 0c0 8.5-12 21-12 21z"/><circle cx="24" cy="23" r="3.5" fill="currentColor"/></svg>`;
+    }
+    if (sign === "uturn") {
+        return `${open}<path d="M32 44V20a8 8 0 0 0-16 0v12"/><path d="M10 26l6 7 6-7"/></svg>`;
+    }
+    if (sign === "roundabout") {
+        const label = exit ? `<text x="24" y="24.5" font-size="12" font-weight="800" text-anchor="middle" fill="currentColor" stroke="none">${Number(exit)}</text>` : "";
+        return `${open}<circle cx="24" cy="20" r="10"/><path d="M24 44V30"/><path d="M31 13l7-7M32 6h6v6"/>${label}</svg>`;
+    }
+
+    // Stamm von unten, dann in Abbiegerichtung mit Pfeilspitze
+    const angle = (DRIVE_SIGN_ANGLE[sign] ?? 0) * Math.PI / 180;
+    const ex = 24 + 15 * Math.sin(angle);
+    const ey = 22 - 15 * Math.cos(angle);
+    const wing = (offset) => {
+        const a = angle + Math.PI + offset;
+        return `${(ex + 9 * Math.sin(a)).toFixed(1)} ${(ey - 9 * Math.cos(a)).toFixed(1)}`;
+    };
+    return `${open}<path d="M24 44V22L${ex.toFixed(1)} ${ey.toFixed(1)}"/><path d="M${wing(-0.65)}L${ex.toFixed(1)} ${ey.toFixed(1)}L${wing(0.65)}"/></svg>`;
+}
+
+function formatDriveDistance(km) {
+    if (km < 0.995) {
+        const meters = km * 1000;
+        const step = meters < 300 ? 10 : 50;
+        return `${Math.max(0, Math.round(meters / step) * step)} m`;
+    }
+    return `${(km < 10 ? km.toFixed(1) : Math.round(km).toString()).replace(".", ",")} km`;
+}
+
+function spokenDistance(km) {
+    if (km < 0.95) {
+        const meters = km * 1000;
+        const step = meters < 200 ? 50 : 100;
+        return `${Math.max(50, Math.round(meters / step) * step)} Metern`;
+    }
+    const rounded = Math.round(km * 2) / 2;
+    return rounded === 1 ? "einem Kilometer" : `${String(rounded).replace(".", ",")} Kilometern`;
+}
+
+function lowerFirst(text) {
+    return text ? text.charAt(0).toLowerCase() + text.slice(1) : "";
+}
+
+function bearingDeg(lat1, lng1, lat2, lng2) {
+    const toRad = Math.PI / 180;
+    const y = Math.sin((lng2 - lng1) * toRad) * Math.cos(lat2 * toRad);
+    const x = Math.cos(lat1 * toRad) * Math.sin(lat2 * toRad)
+        - Math.sin(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.cos((lng2 - lng1) * toRad);
+    return (Math.atan2(y, x) / toRad + 360) % 360;
+}
+
+/** Fortlaufenden Winkel auf kuerzestem Weg Richtung Ziel (0-360) drehen */
+function turnTowards(current, target) {
+    const delta = ((target - current) % 360 + 540) % 360 - 180;
+    return current + delta;
+}
+
+/** Erster Routenpunkt ab Index from, der dem Punkt am naechsten liegt */
+function forwardNearest(route, lat, lng, from) {
+    const geometry = route.geometry;
+    let best = Infinity;
+    let bestIndex = from;
+    for (let i = from; i < geometry.length; i++) {
+        const distance = haversineKm(lat, lng, geometry[i][1], geometry[i][0]);
+        if (distance < best) {
+            best = distance;
+            bestIndex = i;
+        }
+        if (distance < 0.005) break; // Hinweise/Halte liegen praktisch auf der Linie
+    }
+    return { index: bestIndex, km: route.km[bestIndex] ?? 0 };
+}
+
+/** Position auf die Linie projizieren (Segmente from..to) -> Streckenkilometer, Abstand, Fusspunkt */
+function projectOnLine(route, lat, lng, from, to) {
+    const geometry = route.geometry;
+    const kx = 111.32 * Math.cos(lat * Math.PI / 180);
+    const ky = 110.574;
+    let best = { offKm: Infinity, km: 0, index: 0, lat, lng };
+    const last = Math.min(to, geometry.length - 2);
+
+    for (let i = Math.max(0, from); i <= last; i++) {
+        const [lngA, latA] = geometry[i];
+        const [lngB, latB] = geometry[i + 1];
+        const ax = (lngA - lng) * kx;
+        const ay = (latA - lat) * ky;
+        const dx = (lngB - lngA) * kx;
+        const dy = (latB - latA) * ky;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+        const off = Math.hypot(ax + dx * t, ay + dy * t);
+        if (off < best.offKm) {
+            best = {
+                offKm: off,
+                index: i,
+                km: route.km[i] + (route.km[i + 1] - route.km[i]) * t,
+                lat: latA + (latB - latA) * t,
+                lng: lngA + (lngB - lngA) * t
+            };
+        }
+    }
+    return best;
+}
+
+/** Punkt bei Streckenkilometer km -> [lat, lng] */
+function pointAlong(route, km) {
+    const { geometry, km: cumulative } = route;
+    if (km <= 0) return [geometry[0][1], geometry[0][0]];
+    if (km >= cumulative.at(-1)) return [geometry.at(-1)[1], geometry.at(-1)[0]];
+
+    let lo = 0;
+    let hi = cumulative.length - 1;
+    while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (cumulative[mid] <= km) lo = mid;
+        else hi = mid;
+    }
+    const t = (km - cumulative[lo]) / ((cumulative[hi] - cumulative[lo]) || 1);
+    return [geometry[lo][1] + (geometry[hi][1] - geometry[lo][1]) * t, geometry[lo][0] + (geometry[hi][0] - geometry[lo][0]) * t];
+}
+
+function prepareDriveRoute(result, targets) {
+    const geometry = result.geometry;
+    const km = cumulativeKm(geometry);
+    const route = { geometry, km, totalKm: km.at(-1) || 0, durationMin: result.durationMin || 0, steps: [], targets: [] };
+
+    // Hinweise und Halte der Reihe nach auf die Strecke legen (vorwaerts, wichtig bei Rundtouren)
+    let from = 0;
+    route.steps = (result.steps || []).map((step) => {
+        const hit = forwardNearest(route, step.lat, step.lng, from);
+        from = hit.index;
+        return { ...step, km: hit.km };
+    });
+    from = 0;
+    route.targets = targets.map((target) => {
+        const hit = forwardNearest(route, target.lat, target.lng, from);
+        from = hit.index;
+        return { ...target, km: hit.km };
+    });
+    return route;
+}
+
+function loadDrivePrefs() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(DRIVE_PREFS_KEY) || "{}");
+        drive.muted = Boolean(saved.muted);
+        drive.headingUp = saved.headingUp !== false;
+    } catch {
+        // Standard: Ansagen an, Fahrtrichtung oben
+    }
+}
+
+function saveDrivePrefs() {
+    try {
+        localStorage.setItem(DRIVE_PREFS_KEY, JSON.stringify({ muted: drive.muted, headingUp: drive.headingUp }));
+    } catch {
+        // gilt dann nur fuer diese Fahrt
+    }
+}
+
+function speak(text) {
+    if (drive.muted || !text || !("speechSynthesis" in window)) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "de-DE";
+    utterance.rate = 1.05;
+    const voice = window.speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith("de"));
+    if (voice) utterance.voice = voice;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+}
+
+async function requestWakeLock() {
+    try {
+        drive.wakeLock = await navigator.wakeLock?.request("screen");
+    } catch {
+        // z.B. Akku-Sparmodus; dann geht das Display eben aus
+    }
+}
+
+/** Kartenflaeche so gross machen, dass sie gedreht den ganzen Bildschirm abdeckt */
+function sizeDriveMap() {
+    const container = byId("tour-map");
+    const host = container.parentElement;
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    const radius = Math.hypot(w / 2, h * Math.max(DRIVE_CENTER_Y, 1 - DRIVE_CENTER_Y));
+    drive.size = Math.ceil(radius * 2) + 32;
+    drive.view = { w, h };
+    container.style.setProperty("--drive-size", `${drive.size}px`);
+    planner.map.invalidateSize({ pan: false });
+}
+
+function applyDriveRotation() {
+    const rotated = drive.headingUp && drive.follow;
+    // "Norden oben" auf das naechste Vielfache von 360 setzen, damit die Drehung kurz bleibt
+    const value = rotated ? -drive.heading : -Math.round(drive.heading / 360) * 360;
+    byId("tour-map").style.setProperty("--drive-rotate", `${value}deg`);
+    // Auf gedrehter Karte wuerde Leaflet in die falsche Richtung ziehen
+    if (rotated) planner.map.dragging.disable();
+    else planner.map.dragging.enable();
+    byId("drive-compass").classList.toggle("on", drive.headingUp);
+}
+
+function drawDriveRoute() {
+    const map = planner.map;
+    ["done", "casing", "line"].forEach((key) => drive.layers[key]?.remove());
+    const latlngs = drive.route.geometry.map(([lng, lat]) => [lat, lng]);
+    drive.layers.done = L.polyline([], { color: "#94a3b8", weight: 7, opacity: 0.85, interactive: false }).addTo(map);
+    drive.layers.casing = L.polyline(latlngs, { color: "#1e3a8a", weight: 13, opacity: 0.95, interactive: false }).addTo(map);
+    drive.layers.line = L.polyline(latlngs, { color: "#3b82f6", weight: 8, opacity: 1, interactive: false }).addTo(map);
+}
+
+function updateDriveLines(snap) {
+    const geometry = drive.route.geometry;
+    const here = [snap.lat, snap.lng];
+    const done = geometry.slice(0, snap.index + 1).map(([lng, lat]) => [lat, lng]);
+    done.push(here);
+    const rest = [here, ...geometry.slice(snap.index + 1).map(([lng, lat]) => [lat, lng])];
+    drive.layers.done.setLatLngs(done);
+    drive.layers.casing.setLatLngs(rest);
+    drive.layers.line.setLatLngs(rest);
+}
+
+function updateDriveMarker(lat, lng) {
+    let marker = drive.layers.marker;
+    if (!marker) {
+        marker = L.marker([lat, lng], {
+            icon: L.divIcon({
+                className: "drive-me",
+                html: '<div class="drive-me__arrow"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="20" fill="#fff"/><path d="M22 7L33 33 22 27 11 33z" fill="#2563eb" stroke="#1e3a8a" stroke-width="1.5" stroke-linejoin="round"/></svg></div>',
+                iconSize: [44, 44],
+                iconAnchor: [22, 22]
+            }),
+            interactive: false,
+            keyboard: false,
+            zIndexOffset: 1000
+        }).addTo(planner.map);
+        drive.layers.marker = marker;
+        // Gleitende Bewegung erst nach der ersten Platzierung, sonst fliegt der Pfeil von der Ecke herein
+        window.requestAnimationFrame(() => marker.getElement()?.classList.add("drive-me--smooth"));
+    } else {
+        marker.setLatLng([lat, lng]);
+    }
+    const arrow = marker.getElement()?.querySelector(".drive-me__arrow");
+    if (arrow) arrow.style.transform = `rotate(${drive.heading}deg)`;
+}
+
+function showDriveAlert(text) {
+    const alert = byId("drive-alert");
+    alert.hidden = !text;
+    alert.textContent = text || "";
+}
+
+function nearestTargetLabel(km) {
+    let best = null;
+    for (const target of drive.route.targets) {
+        if (!best || Math.abs(target.km - km) < Math.abs(best.km - km)) best = target;
+    }
+    return best ? shortLabel(best.label || "") : "";
+}
+
+function renderDrive() {
+    const route = drive.route;
+    if (!route) return;
+    const progress = drive.progressKm;
+    const steps = route.steps;
+    const nextIndex = steps.findIndex((step) => step.sign !== "depart" && step.km > progress + 0.01);
+    const next = drive.arrived ? null : steps[nextIndex];
+    const remainingKm = Math.max(0, route.totalKm - progress);
+
+    let distanceKm = remainingKm;
+    let sign = "straight";
+    let road = "Der Route folgen";
+    let instruction = "";
+    if (drive.arrived) {
+        sign = "arrive";
+        road = "Ziel erreicht";
+        instruction = shortLabel(route.targets.at(-1)?.label || "");
+        distanceKm = 0;
+    } else if (next) {
+        distanceKm = next.km - progress;
+        sign = next.sign;
+        road = next.sign === "arrive" || next.sign === "waypoint"
+            ? nearestTargetLabel(next.km) || DRIVE_SIGN_TEXT[next.sign]
+            : next.road || DRIVE_SIGN_TEXT[next.sign] || "";
+        instruction = next.instruction || "";
+    }
+
+    byId("drive-icon").innerHTML = driveIconSvg(sign, next?.exit);
+    const live = planner.live;
+    if (!drive.hasFix) {
+        byId("drive-distance").textContent = "GPS…";
+        byId("drive-road").textContent = live.error || "Warte auf deinen Standort";
+    } else {
+        byId("drive-distance").textContent = drive.arrived ? "Angekommen" : formatDriveDistance(distanceKm);
+        byId("drive-road").textContent = road;
+    }
+    const instructionNode = byId("drive-instruction");
+    instructionNode.textContent = instruction && instruction !== road ? instruction : "";
+
+    const banner = byId("drive-banner");
+    banner.classList.toggle("arrived", drive.arrived);
+    banner.classList.toggle("off", drive.hasFix && !drive.onRoute && !drive.arrived);
+
+    // "Dann ..." bei kurz aufeinander folgenden Manoevern
+    const after = next ? steps[nextIndex + 1] : null;
+    const thenNode = byId("drive-then");
+    thenNode.hidden = !(after && after.km - next.km < 0.3);
+    if (!thenNode.hidden) byId("drive-then-icon").innerHTML = driveIconSvg(after.sign, after.exit);
+
+    const minutes = route.totalKm ? route.durationMin * remainingKm / route.totalKm : 0;
+    const eta = new Date(Date.now() + minutes * 60000);
+    byId("drive-eta").textContent = `${eta.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr`;
+    byId("drive-rest").textContent = `${formatDuration(minutes)} · ${formatDriveDistance(remainingKm)}`;
+
+    const speed = drive.speedKmh;
+    byId("drive-speed").querySelector("strong").textContent = speed == null ? "–" : String(Math.round(speed));
+
+    if (drive.rerouting) showDriveAlert("Neue Route wird berechnet…");
+    else if (drive.hasFix && !drive.onRoute && !drive.arrived) showDriveAlert("Abseits der Route");
+    else showDriveAlert("");
+
+    if (drive.hasFix && drive.onRoute && next) announceStep(nextIndex, next, distanceKm);
+}
+
+function announceStep(index, step, distanceKm) {
+    const speed = drive.speedKmh || 50;
+    const farKm = speed > 90 ? 1.5 : speed > 60 ? 0.8 : 0.4;
+    const nowKm = Math.max(0.05, speed / 3.6 * 5 / 1000); // ca. 5 Sekunden vorher
+    const key = (stage) => `${drive.generation}:${index}:${stage}`;
+
+    if (distanceKm <= nowKm) {
+        if (!drive.announced.has(key("now"))) {
+            drive.announced.add(key("now"));
+            drive.announced.add(key("far"));
+            speak(step.instruction);
+        }
+    } else if (distanceKm <= farKm && distanceKm > nowKm * 2 && !drive.announced.has(key("far"))) {
+        drive.announced.add(key("far"));
+        speak(`In ${spokenDistance(distanceKm)} ${lowerFirst(step.instruction)}`);
+    }
+}
+
+function handleDrivePosition(coords, time = Date.now()) {
+    if (!drive.active || !drive.route || drive.route.geometry.length < 2) return;
+    const lat = coords.latitude;
+    const lng = coords.longitude;
+    const accuracy = Number.isFinite(coords.accuracy) ? coords.accuracy : 20;
+    const route = drive.route;
+    const firstFix = !drive.hasFix;
+    const last = drive.lastFix;
+    const movedKm = last ? haversineKm(last.lat, last.lng, lat, lng) : 0;
+
+    let speed = Number.isFinite(coords.speed) ? coords.speed * 3.6 : null;
+    if (speed == null && last && time > last.time) speed = movedKm / ((time - last.time) / 3600000);
+    drive.speedKmh = speed;
+
+    // Erst in der Naehe der letzten Position suchen, sonst auf der ganzen restlichen Strecke
+    const tolerance = Math.max(0.04, Math.min(accuracy, 150) / 1000 + 0.02);
+    let snap = projectOnLine(route, lat, lng, drive.progressIndex - 5, drive.progressIndex + 400);
+    if (snap.offKm > tolerance) {
+        const wide = projectOnLine(route, lat, lng, drive.progressIndex - 5, Infinity);
+        if (wide.offKm < snap.offKm) snap = wide;
+    }
+    drive.onRoute = snap.offKm <= tolerance;
+
+    let heading = null;
+    if (drive.onRoute) {
+        drive.offCount = 0;
+        drive.progressKm = snap.km;
+        drive.progressIndex = snap.index;
+        // Blickrichtung = Strecke ein Stueck voraus, das ist ruhiger als der GPS-Kurs
+        const ahead = pointAlong(route, snap.km + 0.04);
+        if (haversineKm(snap.lat, snap.lng, ahead[0], ahead[1]) > 0.005) {
+            heading = bearingDeg(snap.lat, snap.lng, ahead[0], ahead[1]);
+        }
+        updateDriveLines(snap);
+    } else {
+        drive.offCount++;
+        if (Number.isFinite(coords.heading) && (speed ?? 0) > 5) heading = coords.heading;
+        else if (last && movedKm > 0.008) heading = bearingDeg(last.lat, last.lng, lat, lng);
+    }
+    if (heading != null) drive.heading = turnTowards(drive.heading, heading);
+
+    drive.lastFix = { lat, lng, time };
+    drive.hasFix = true;
+    drive.shown = drive.onRoute ? [snap.lat, snap.lng] : [lat, lng];
+    updateDriveMarker(...drive.shown);
+
+    if (drive.follow) {
+        if (firstFix) planner.map.setView(drive.shown, DRIVE_ZOOM, { animate: false });
+        else planner.map.panTo(drive.shown, { animate: true, duration: 0.9, easeLinearity: 1 });
+    }
+    applyDriveRotation();
+
+    const lastTarget = route.targets.at(-1);
+    if (!drive.arrived && drive.onRoute && route.totalKm - drive.progressKm < 0.03
+        && (!lastTarget || haversineKm(lat, lng, lastTarget.lat, lastTarget.lng) < 0.1)) {
+        drive.arrived = true;
+        speak("Sie haben Ihr Ziel erreicht.");
+    }
+
+    if (firstFix && drive.onRoute) {
+        const next = route.steps.find((step) => step.sign !== "depart" && step.km > drive.progressKm + 0.01);
+        if (next) {
+            speak(`Los geht's. In ${spokenDistance(next.km - drive.progressKm)} ${lowerFirst(next.instruction)}`);
+            drive.announced.add(`${drive.generation}:${route.steps.indexOf(next)}:far`);
+        }
+    }
+
+    renderDrive();
+
+    // Abseits: nach 3 Messungen (bzw. sofort, wenn man noch gar nicht auf der Route war) neu berechnen
+    const needReroute = !drive.onRoute && !drive.arrived && !drive.rerouting
+        && (drive.offCount >= 3 || firstFix)
+        && Date.now() - drive.lastRerouteAt > 10000;
+    if (needReroute) rerouteDrive(lat, lng);
+}
+
+async function rerouteDrive(lat, lng) {
+    const remaining = drive.route.targets.filter((target) => target.km > drive.progressKm + 0.05);
+    if (!remaining.length) return;
+
+    drive.rerouting = true;
+    drive.lastRerouteAt = Date.now();
+    renderDrive();
+    try {
+        const result = await fetchJson("/api/routing/calculate", {
+            method: "POST",
+            body: JSON.stringify({
+                points: [{ lat, lng }, ...remaining.map((target) => ({ lat: target.lat, lng: target.lng }))],
+                ...routingOptions()
+            })
+        });
+        if (!drive.active) return;
+        drive.route = prepareDriveRoute(result, remaining.map(({ lat: tLat, lng: tLng, label }) => ({ lat: tLat, lng: tLng, label })));
+        Object.assign(drive, { progressKm: 0, progressIndex: 0, offCount: 0, onRoute: true, simKm: 0 });
+        drive.generation++;
+        drive.announced.clear();
+        drawDriveRoute();
+        drive.rerouting = false;
+        speak("Route wurde neu berechnet.");
+        if (drive.lastFix) handleDrivePosition({ latitude: drive.lastFix.lat, longitude: drive.lastFix.lng, accuracy: 10 }, drive.lastFix.time);
+    } catch {
+        drive.rerouting = false;
+        if (drive.active) {
+            renderDrive();
+            showDriveAlert("Neuberechnung fehlgeschlagen – folge der Linie");
+        }
+    }
+}
+
+function driveOverview() {
+    if (!drive.route) return;
+    drive.follow = false;
+    applyDriveRotation();
+    byId("drive-recenter").hidden = false;
+
+    const rest = drive.route.geometry.slice(drive.progressIndex).map(([lng, lat]) => [lat, lng]);
+    if (drive.shown) rest.push(drive.shown);
+    const bounds = L.latLngBounds(rest);
+    // Die Karte ist groesser als der Bildschirm: nur auf den sichtbaren Teil einpassen
+    const { w, h } = drive.view;
+    const size = drive.size;
+    const left = size / 2 - w / 2;
+    const top = size / 2 - h * DRIVE_CENTER_Y;
+    planner.map.fitBounds(bounds, {
+        paddingTopLeft: [left + 30, top + 160],
+        paddingBottomRight: [size - left - w + 30, size - top - h + 120],
+        maxZoom: 16
+    });
+}
+
+function driveRecenter() {
+    drive.follow = true;
+    byId("drive-recenter").hidden = true;
+    applyDriveRotation();
+    const target = drive.shown || pointAlong(drive.route, drive.progressKm);
+    planner.map.setView(target, Math.max(planner.map.getZoom(), 15));
+}
+
+function onDriveMapDrag() {
+    if (!drive.active || !drive.follow) return;
+    drive.follow = false;
+    byId("drive-recenter").hidden = false;
+    applyDriveRotation();
+}
+
+async function startDrive() {
+    if (drive.active) return;
+    initMap();
+    if (!planner.map || !planner.result?.geometry?.length) {
+        setStatus("Bitte zuerst eine Route berechnen.", "error");
+        return;
+    }
+
+    const button = byId("drive-start");
+    const stops = planner.stops.filter(hasCoords);
+
+    // Gespeicherte Routen haben keine Abbiegehinweise -> einmal frisch berechnen
+    if (!planner.result.steps) {
+        button.disabled = true;
+        setStatus("Abbiegehinweise werden geladen...");
+        try {
+            const fresh = await fetchJson("/api/routing/calculate", {
+                method: "POST",
+                body: JSON.stringify({ points: stops.map((p) => ({ lat: p.lat, lng: p.lng })), ...routingOptions() })
+            });
+            planner.result = fresh;
+            drawLine(fresh.geometry, false);
+            updateSummary();
+            routeChanged();
+        } catch (error) {
+            setStatus(`Keine Abbiegehinweise verfügbar (${error.message}) – Navigation nur mit Linie.`, "error");
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    loadDrivePrefs();
+    const targets = stops.slice(1).map((stop) => ({ lat: stop.lat, lng: stop.lng, label: stop.label }));
+    Object.assign(drive, {
+        active: true,
+        route: prepareDriveRoute(planner.result, targets),
+        progressKm: 0, progressIndex: 0, hasFix: false, shown: null, lastFix: null, speedKmh: null,
+        onRoute: true, follow: true, offCount: 0, rerouting: false, lastRerouteAt: 0, generation: 0, arrived: false
+    });
+    drive.announced.clear();
+
+    const map = planner.map;
+    document.body.classList.add("drive-active");
+    byId("drive").hidden = false;
+    byId("drive-recenter").hidden = true;
+    byId("drive-mute").textContent = drive.muted ? "🔇" : "🔊";
+    byId("drive-mute").setAttribute("aria-pressed", String(drive.muted));
+
+    // Zoomen immer um den Fahrer herum (die Karte ist ja gedreht)
+    drive.mapOptions = { scrollWheelZoom: map.options.scrollWheelZoom, touchZoom: map.options.touchZoom };
+    map.options.scrollWheelZoom = "center";
+    map.options.touchZoom = "center";
+    planner.markers.forEach((marker) => marker.dragging?.disable());
+    planner.line?.remove();
+    planner.live.marker?.remove();
+    planner.live.circle?.remove();
+
+    sizeDriveMap();
+    drawDriveRoute();
+
+    // Bis zum ersten GPS-Signal am Start stehen, Blick in Fahrtrichtung
+    const start = pointAlong(drive.route, 0);
+    const ahead = pointAlong(drive.route, 0.05);
+    drive.heading = bearingDeg(start[0], start[1], ahead[0], ahead[1]);
+    map.setView(start, DRIVE_ZOOM, { animate: false });
+    applyDriveRotation();
+    renderDrive();
+
+    requestWakeLock();
+    if (window.matchMedia("(pointer: coarse)").matches) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+
+    if (new URLSearchParams(window.location.search).has("sim")) {
+        startDriveSimulation();
+    } else if (!window.isSecureContext || !navigator.geolocation) {
+        planner.live.error = "Standort nur über HTTPS oder localhost verfügbar";
+        renderDrive();
+    } else if (planner.live.watchId == null) {
+        toggleLiveLocation();
+    } else if (planner.live.lat != null) {
+        handleDrivePosition({ latitude: planner.live.lat, longitude: planner.live.lng, accuracy: planner.live.accuracy });
+    }
+}
+
+function stopDrive() {
+    if (!drive.active) return;
+    drive.active = false;
+    window.clearInterval(drive.simTimer);
+    drive.simTimer = null;
+    window.speechSynthesis?.cancel();
+    drive.wakeLock?.release().catch(() => {});
+    drive.wakeLock = null;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+
+    Object.values(drive.layers).forEach((layer) => layer?.remove());
+    drive.layers = { done: null, casing: null, line: null, marker: null };
+
+    document.body.classList.remove("drive-active");
+    byId("drive").hidden = true;
+    const container = byId("tour-map");
+    container.style.removeProperty("--drive-size");
+    container.style.removeProperty("--drive-rotate");
+
+    const map = planner.map;
+    Object.assign(map.options, drive.mapOptions || {});
+    map.dragging.enable();
+    planner.markers.forEach((marker) => marker.dragging?.enable());
+    map.invalidateSize({ pan: false });
+    if (planner.result) drawLine(planner.result.geometry, true);
+    const live = planner.live;
+    if (live.marker) {
+        live.circle.addTo(map);
+        live.marker.addTo(map);
+    }
+    renderTripCard();
+}
+
+/** Zum Ausprobieren am PC: map.html?sim faehrt die Route automatisch ab */
+function startDriveSimulation() {
+    const speedKmh = 60;
+    const timeLapse = 3;
+    drive.simKm = 0;
+    drive.simTimer = window.setInterval(() => {
+        if (!drive.route) return;
+        drive.simKm = Math.min(drive.route.totalKm, drive.simKm + speedKmh * timeLapse / 3600);
+        const [lat, lng] = pointAlong(drive.route, drive.simKm);
+        handleDrivePosition({ latitude: lat, longitude: lng, accuracy: 5, speed: speedKmh / 3.6, heading: null });
+    }, 1000);
+}
+
+function wireDrive() {
+    if (!byId("drive")) return;
+
+    byId("drive-start").addEventListener("click", startDrive);
+    byId("drive-exit").addEventListener("click", stopDrive);
+    byId("drive-overview").addEventListener("click", driveOverview);
+    byId("drive-recenter").addEventListener("click", driveRecenter);
+    byId("drive-zoom-in").addEventListener("click", () => planner.map?.zoomIn());
+    byId("drive-zoom-out").addEventListener("click", () => planner.map?.zoomOut());
+    byId("drive-mute").addEventListener("click", (event) => {
+        drive.muted = !drive.muted;
+        if (drive.muted) window.speechSynthesis?.cancel();
+        event.currentTarget.textContent = drive.muted ? "🔇" : "🔊";
+        event.currentTarget.setAttribute("aria-pressed", String(drive.muted));
+        saveDrivePrefs();
+    });
+    byId("drive-compass").addEventListener("click", () => {
+        drive.headingUp = !drive.headingUp;
+        saveDrivePrefs();
+        applyDriveRotation();
+    });
+
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && drive.active) stopDrive();
+    });
+    // Bildschirmsperre wird beim Wechsel in eine andere App aufgehoben
+    document.addEventListener("visibilitychange", () => {
+        if (drive.active && document.visibilityState === "visible") requestWakeLock();
+    });
+}
+
+// ---------- Rundtour ----------
+
+/** Punkt in km-Entfernung und Richtung (Grad, 0 = Norden) */
+function offsetPoint(lat, lng, km, bearingDeg) {
+    const bearing = bearingDeg * Math.PI / 180;
+    return {
+        lat: lat + (km / 111.32) * Math.cos(bearing),
+        lng: lng + (km / (111.32 * Math.cos(lat * Math.PI / 180))) * Math.sin(bearing)
+    };
+}
+
+function roundTripStops(start, radiusKm, bearing) {
+    // Kreis, dessen Rand durch den Start geht; 3 Wegpunkte gleichmaessig darauf verteilt
+    const center = offsetPoint(start.lat, start.lng, radiusKm, bearing);
+    const vias = [1, 2, 3].map((i) => {
+        const jitter = (Math.random() - 0.5) * 30;
+        const point = offsetPoint(center.lat, center.lng, radiusKm, bearing + 180 + i * 90 + jitter);
+        return { ...newStop(`Rundtour-Punkt ${i}`), lat: point.lat, lng: point.lng };
+    });
+    const end = { ...newStop(start.label || "Start"), lat: start.lat, lng: start.lng };
+    return [start, ...vias, end];
+}
+
+/** Route berechnen, ohne den Planer anzufassen (fuer Rundtour-Kandidaten) */
+async function routeFor(stops) {
+    return fetchJson("/api/routing/calculate", {
+        method: "POST",
+        body: JSON.stringify({ points: stops.map((s) => ({ lat: s.lat, lng: s.lng })), ...routingOptions() })
+    });
+}
+
+async function generateRoundTrip() {
+    const start = planner.stops[0];
+    if (!hasCoords(start)) {
+        setStatus("Bitte zuerst einen Startpunkt setzen (Adresse, Karte oder Standort).", "error");
+        byId("stops-list")?.querySelector(".stop-input")?.focus();
+        return;
+    }
+
+    const byKm = byId("roundtrip-mode")?.value === "km";
+    const hours = Number(byId("roundtrip-hours").value) || 2;
+    const targetKm = Number(byId("roundtrip-km")?.value) || 100;
+    const directionValue = byId("roundtrip-direction")?.value ?? "";
+    const fixedDirection = directionValue !== "";
+    const curvy = routingOptions().curvy;
+
+    // Wie weit liegt das Ergebnis neben dem Ziel? 1 = genau getroffen
+    const ratioOf = (result) => (byKm ? result.distanceKm / targetKm : result.durationMin / (hours * 60));
+    // ~55 km/h Landstrasse, Strassen sind ca. 1,35x laenger als die Luftlinie
+    let radiusKm = (byKm ? targetKm : hours * 55) / (1.35 * 2 * Math.PI);
+    const baseBearing = fixedDirection ? Number(directionValue) : Math.random() * 360;
+    // Bei fester Richtung nur leicht streuen, sonst ganz beliebig
+    const bearingFor = (i) => (i === 0 ? baseBearing
+        : fixedDirection ? baseBearing + (i % 2 ? 1 : -1) * 25 * Math.ceil(i / 2) : Math.random() * 360);
+
+    const button = byId("roundtrip-go");
+    button.disabled = true;
+    // Laufende Einzelberechnungen verwerfen, der Generator setzt das Ergebnis selbst
+    window.clearTimeout(planner.timer);
+    const seq = ++planner.requestSeq;
+    cancelPoiRequests();
+
+    try {
+        // 1. Kandidat: Radius so lange anpassen, bis Zeit/Strecke ungefaehr passt
+        let stops = null;
+        let result = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            setStatus(attempt === 0 ? "Rundtour wird erzeugt..." : `Rundtour wird an die ${byKm ? "Strecke" : "Fahrzeit"} angepasst...`);
+            stops = roundTripStops(start, radiusKm, bearingFor(0));
+            result = await routeFor(stops);
+            const ratio = ratioOf(result);
+            if (Math.abs(1 - ratio) < 0.15) break;
+            radiusKm /= ratio;
+        }
+        let best = { stops, result };
+
+        // 2. Kurvig: weitere Runden mit dem gefundenen Radius probieren, die kurvigste mit passender Laenge gewinnt
+        if (curvy) {
+            for (let i = 1; i <= 2; i++) {
+                if (seq !== planner.requestSeq) return;
+                setStatus(`Suche kurvigere Runde (${i + 1}/3)...`);
+                try {
+                    const candidateStops = roundTripStops(start, radiusKm, bearingFor(i));
+                    const candidate = await routeFor(candidateStops);
+                    const fits = Math.abs(1 - ratioOf(candidate)) < 0.25;
+                    if (fits && (candidate.curviness || 0) > (best.result.curviness || 0)) {
+                        best = { stops: candidateStops, result: candidate };
+                    }
+                } catch {
+                    // ein Kandidat ohne Weg (z.B. Punkt im See) ist kein Problem
+                }
+            }
+        }
+
+        if (seq !== planner.requestSeq) return; // inzwischen wurde etwas anderes geplant
+        planner.stops = best.stops;
+        planner.result = best.result;
+        renderStops();
+        refreshMarkers();
+        drawLine(best.result.geometry, true);
+        updateSummary();
+        routeChanged();
+
+        const curve = curvinessLabel(best.result.curviness);
+        setStatus(`Rundtour: ${toFixedNumber(best.result.distanceKm)} km, ${formatDuration(best.result.durationMin)}`
+            + `${curve ? `, ${curve.text}` : ""}.`, "ok");
+        const size = byKm ? `${targetKm} km` : `${String(hours).replace(".", ",")} h`;
+        byId("route-save-name").value ||= `Rundtour ${size} ab ${shortLabel(start.label || "Start")}`;
+        nameRoundTripPoints();
+    } catch (error) {
+        if (seq === planner.requestSeq) setStatus(`Rundtour fehlgeschlagen: ${error.message}`, "error");
+    } finally {
+        button.disabled = false;
+    }
+}
+
+// Wegpunkte nacheinander benennen (Nominatim erlaubt nur 1 Anfrage pro Sekunde)
+async function nameRoundTripPoints() {
+    for (const stop of planner.stops) {
+        if (!stop.label.startsWith("Rundtour-Punkt") || !hasCoords(stop)) continue;
+        await new Promise((resolve) => window.setTimeout(resolve, 1100));
+        const name = await reverseGeocode(stop.lat, stop.lng);
+        if (name && planner.stops.includes(stop)) {
+            stop.label = name;
+            renderStops();
+        }
     }
 }
 
@@ -374,10 +2163,12 @@ async function saveRoute() {
             body: JSON.stringify({
                 name,
                 distanceKm: planner.result.distanceKm,
-                elevationGain: 0,
+                elevationGain: planner.result.elevationGain || 0,
                 durationMin: planner.result.durationMin,
+                curviness: planner.result.curviness ?? null,
                 waypointsJson: JSON.stringify(stops),
-                geometryJson: JSON.stringify(planner.result.geometry)
+                geometryJson: JSON.stringify(planner.result.geometry),
+                elevationProfileJson: JSON.stringify(planner.result.elevationProfile || [])
             })
         });
         setStatus(`Route "${saved.name}" gespeichert.`, "ok");
@@ -387,11 +2178,16 @@ async function saveRoute() {
 }
 
 async function loadRouteFromQuery() {
-    const id = new URLSearchParams(window.location.search).get("route");
-    if (!id) return;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("route");
+    const shareToken = params.get("share");
+    if (!id && !shareToken) return;
 
     try {
-        const route = await fetchJson(`/api/routes/${id}`);
+        // Geteilte Route: gleiche Felder, kommt aber ueber den oeffentlichen Link
+        const route = shareToken
+            ? await fetchJson(`/api/share/${encodeURIComponent(shareToken)}`)
+            : await fetchJson(`/api/routes/${id}`);
         const waypoints = JSON.parse(route.waypointsJson || "[]");
 
         planner.stops = waypoints.map((w) => ({ ...newStop(w.label), lat: w.lat, lng: w.lng }));
@@ -405,14 +2201,21 @@ async function loadRouteFromQuery() {
             planner.result = {
                 distanceKm: route.distanceKm,
                 durationMin: route.durationMin,
-                geometry: JSON.parse(route.geometryJson)
+                geometry: JSON.parse(route.geometryJson),
+                elevationGain: route.elevationGain,
+                elevationLoss: null,
+                elevationProfile: parseJson(route.elevationProfileJson, []),
+                curviness: route.curviness
             };
             drawLine(planner.result.geometry, true);
+            routeChanged();
         } else {
             scheduleRouting();
         }
         updateSummary();
-        setStatus(`Route "${route.name}" geladen.`, "ok");
+        setStatus(shareToken
+            ? `Geteilte Route "${route.name}" geladen${route.sharedBy ? ` (von ${route.sharedBy})` : ""} – „Speichern“ übernimmt sie in deine Routen.`
+            : `Route "${route.name}" geladen.`, "ok");
     } catch (error) {
         setStatus(`Route konnte nicht geladen werden: ${error.message}`, "error");
     }
@@ -428,7 +2231,11 @@ function resetMapPlanner() {
     clearLine();
     renderStops();
     refreshMarkers();
+    routeChanged();
     byId("route-save-name").value = "";
+    planner.weather.seq++;
+    planner.weather.points = [];
+    renderWeather();
     planner.map?.setView(planner.defaultCenter, planner.defaultZoom);
     setStatus("Route entfernt.", "ok");
 }
@@ -440,13 +2247,31 @@ function initMap() {
     if (!container) return;
 
     const map = L.map(container, { zoomControl: false }).setView(planner.defaultCenter, planner.defaultZoom);
-    L.control.zoom({ position: "bottomright" }).addTo(map);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
-    }).addTo(map);
+    L.control.zoom({ position: "topright" }).addTo(map);
+    L.control.scale({ position: "bottomright", imperial: false }).addTo(map);
 
-    map.on("click", (event) => placeOnMap(event.latlng.lat, event.latlng.lng));
+    const osmAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
+    // crossOrigin: Kacheln als CORS-Antwort laden, damit der Service Worker sie platzsparend offline speichern kann
+    const streets = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        crossOrigin: true,
+        attribution: osmAttribution
+    }).addTo(map);
+    const topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+        maxZoom: 17,
+        crossOrigin: true,
+        attribution: `${osmAttribution}, &copy; <a href="https://opentopomap.org" target="_blank" rel="noreferrer">OpenTopoMap</a>`
+    });
+    L.control.layers({ "Strasse": streets, "Topo": topo }, null, { position: "topright" }).addTo(map);
+
+    map.on("click", (event) => {
+        if (drive.active) return; // in der Fahreransicht keine Punkte setzen
+        placeOnMap(event.latlng.lat, event.latlng.lng);
+    });
+    map.on("moveend", scheduleAreaPois);
+    map.on("moveend", scheduleOfflineTiles);
+    map.on("dragstart", onDriveMapDrag);
+    window.addEventListener("resize", () => (drive.active ? sizeDriveMap() : map.invalidateSize()));
     planner.map = map;
 
     planner.stops = [newStop(), newStop()];
@@ -454,6 +2279,8 @@ function initMap() {
     updateSummary();
     window.setTimeout(() => map.invalidateSize(), 50);
 
+    loadAreaPois();
+    autoStartLiveLocation();
     loadRouteFromQuery();
 }
 
@@ -487,8 +2314,50 @@ function locateCurrentPosition() {
 function wireMapControls() {
     if (!byId("stops-list")) return;
 
+    byId("map-panel-toggle")?.addEventListener("click", (event) => {
+        const collapsed = byId("map-panel").classList.toggle("collapsed");
+        event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+    });
     byId("stop-add")?.addEventListener("click", addViaStop);
     byId("route-save")?.addEventListener("click", saveRoute);
+    byId("roundtrip-go")?.addEventListener("click", generateRoundTrip);
+    ["poi-fuel", "poi-rest", "poi-pass"].forEach((id) => byId(id)?.addEventListener("change", () => {
+        // erst laden, wenn noch nichts da ist; sonst nur die Marker filtern
+        if (!planner.result) loadAreaPois();
+        else if (planner.poiResult) renderPois();
+        else loadPois();
+    }));
+
+    restoreRoutingOptions();
+    ["avoid-motorway", "avoid-toll", "curvy"].forEach((id) => byId(id)?.addEventListener("change", () => {
+        saveRoutingOptions();
+        scheduleRouting(false);
+    }));
+
+    byId("roundtrip-mode")?.addEventListener("change", (event) => {
+        const byKm = event.currentTarget.value === "km";
+        byId("roundtrip-hours").hidden = byKm;
+        byId("roundtrip-km").hidden = !byKm;
+    });
+
+    const depart = byId("depart-at");
+    if (depart) {
+        depart.value = toLocalInputValue(defaultDeparture());
+        depart.addEventListener("change", () => {
+            renderTripCard();
+            scheduleWeather();
+        });
+    }
+
+    byId("trip-toggle")?.addEventListener("click", (event) => {
+        const collapsed = byId("trip-card").classList.toggle("collapsed");
+        event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
+    });
+    byId("trip-live")?.addEventListener("click", toggleLiveLocation);
+    byId("offline-tiles-clear")?.addEventListener("click", clearOfflineTiles);
+    renderOfflineTiles();
+    wireElevationPanel();
+    wireDrive();
     byId("map-locate")?.addEventListener("click", () => {
         initMap();
         locateCurrentPosition();
@@ -559,11 +2428,135 @@ function initScrollEffects() {
     }
 }
 
+// ---------- PWA: installierbar + offline ----------
+
+const pwa = { installPrompt: null, tileCountTimer: null };
+const API_CACHE_NAME = "motograph-api";   // gleiche Namen wie in sw.js
+const TILE_CACHE_NAME = "motograph-tiles";
+
+function registerServiceWorker() {
+    window.addEventListener("online", renderConnectivity);
+    window.addEventListener("offline", renderConnectivity);
+    renderConnectivity();
+
+    if (!("serviceWorker" in navigator)) return;
+    // Erst nach dem Laden, damit die Seite selbst nicht ausgebremst wird
+    window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {
+            // ohne HTTPS (ausser localhost) gibt es keinen Service Worker - App laeuft trotzdem
+        });
+    });
+
+    // Chrome/Edge/Android: eigener "App installieren"-Knopf statt nur im Browsermenue
+    window.addEventListener("beforeinstallprompt", (event) => {
+        event.preventDefault();
+        pwa.installPrompt = event;
+        renderInstallButton();
+    });
+    window.addEventListener("appinstalled", () => {
+        pwa.installPrompt = null;
+        renderInstallButton();
+    });
+}
+
+function renderInstallButton() {
+    const actions = document.querySelector(".top-actions");
+    if (!actions) return;
+    let button = byId("pwa-install");
+    if (!pwa.installPrompt) {
+        button?.remove();
+        return;
+    }
+    if (!button) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.id = "pwa-install";
+        button.className = "nav-btn pwa-install";
+        button.textContent = "📲 App installieren";
+        button.title = "Motograph wie eine App auf dem Startbildschirm ablegen";
+        button.addEventListener("click", async () => {
+            const prompt = pwa.installPrompt;
+            if (!prompt) return;
+            pwa.installPrompt = null;
+            prompt.prompt();
+            await prompt.userChoice.catch(() => null);
+            renderInstallButton();
+        });
+        actions.prepend(button);
+    }
+}
+
+function renderConnectivity() {
+    const offline = navigator.onLine === false;
+    document.body.classList.toggle("is-offline", offline);
+    let banner = byId("offline-banner");
+    if (offline && !banner) {
+        banner = document.createElement("div");
+        banner.id = "offline-banner";
+        banner.className = "offline-banner";
+        banner.setAttribute("role", "status");
+        banner.textContent = "📡 Offline – du siehst gespeicherte Daten. Routing, Wetter und Live-Karte brauchen Netz.";
+        document.body.prepend(banner);
+    } else if (!offline) {
+        banner?.remove();
+    }
+}
+
+/** Wie viele angesehene Kartenkacheln liegen offline bereit? (nur Kartenseite) */
+async function renderOfflineTiles() {
+    const info = byId("offline-tiles");
+    if (!info || !("caches" in window)) return;
+    try {
+        const cache = await caches.open(TILE_CACHE_NAME);
+        const count = (await cache.keys()).length;
+        info.hidden = false;
+        byId("offline-tiles-count").textContent = count
+            ? `📶 ${count.toLocaleString("de-DE")} Kartenkacheln offline gespeichert`
+            : "📶 Noch keine Kartenkacheln offline gespeichert";
+        byId("offline-tiles-clear").hidden = count === 0;
+    } catch {
+        info.hidden = true;
+    }
+}
+
+function scheduleOfflineTiles() {
+    window.clearTimeout(pwa.tileCountTimer);
+    pwa.tileCountTimer = window.setTimeout(renderOfflineTiles, 2500);
+}
+
+async function clearOfflineTiles() {
+    if (!window.confirm("Offline gespeicherte Kartenkacheln löschen?")) return;
+    await caches.delete(TILE_CACHE_NAME).catch(() => {});
+    renderOfflineTiles();
+    setStatus("Offline-Kacheln gelöscht.", "ok");
+}
+
+/** Beim Abmelden persoenliche Daten aus dem Offline-Speicher entfernen */
+async function clearUserCaches() {
+    try {
+        await caches.delete(API_CACHE_NAME);
+        navigator.serviceWorker?.controller?.postMessage({ type: "clear-user-data" });
+    } catch {
+        // kein Cache-Zugriff (z.B. privates Fenster) - nichts zu loeschen
+    }
+}
+
+function csrfCookie() {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+}
+
 async function fetchJson(url, options = {}) {
     const response = await fetch(url, {
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-XSRF-TOKEN": csrfCookie() },
         ...options
     });
+
+    // Sitzung abgelaufen: neu laden, Spring leitet dann zum Keycloak-Login weiter
+    if (response.status === 401) {
+        window.location.reload();
+        throw new Error("Nicht angemeldet");
+    }
 
     if (!response.ok) {
         const text = await response.text();
@@ -571,6 +2564,42 @@ async function fetchJson(url, options = {}) {
     }
 
     return response.status === 204 ? null : response.json();
+}
+
+async function loadCurrentUser() {
+    const actions = document.querySelector(".top-actions");
+    if (!actions) {
+        return;
+    }
+
+    const me = await fetchJson("/api/me");
+
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = me.username;
+    badge.title = me.email || "";
+
+    // Logout per POST-Formular, damit Spring anschliessend zum Keycloak-Logout weiterleiten kann
+    const form = document.createElement("form");
+    form.method = "post";
+    form.action = "/logout";
+    const token = document.createElement("input");
+    token.type = "hidden";
+    token.name = "_csrf";
+    token.value = me.csrfToken;
+    const button = document.createElement("button");
+    button.type = "submit";
+    button.className = "nav-btn";
+    button.textContent = "Abmelden";
+    form.append(token, button);
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        await clearUserCaches();
+        form.submit();
+    });
+
+    actions.replaceChildren(badge, form);
+    renderInstallButton();
 }
 
 async function loadUsers() {
@@ -581,26 +2610,61 @@ async function loadUsers() {
 
 async function loadRoutes() {
     state.routes = await fetchJson("/api/routes");
+    if (byId("routes-grid")) {
+        const overview = await fetchJson("/api/routes/overview");
+        state.favorites = new Set(overview.filter((r) => r.favorite).map((r) => r.id));
+        state.ratings = new Map(overview.map((r) => [r.id, r]));
+        updateRangeBounds();
+    }
     renderRoutes();
 }
 
+// Feste Farbe pro Name, damit jeder Fahrer immer gleich aussieht
+function avatarHue(name) {
+    let hash = 0;
+    for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+    return hash;
+}
+
 function renderUsers() {
-    const tbody = byId("users-table");
-    if (!tbody) {
+    const grid = byId("users-grid");
+    if (!grid) {
         return;
     }
 
-    tbody.innerHTML = "";
+    grid.innerHTML = "";
+    const count = byId("users-count");
+    if (count) count.textContent = `${state.users.length} Fahrer`;
+
+    if (state.users.length === 0) {
+        grid.innerHTML = '<p class="routes-empty">Noch keine Fahrer angelegt.</p>';
+        return;
+    }
 
     state.users.forEach((user) => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `
-            <td>${user.id}</td>
-            <td>${user.username || ""}</td>
-            <td>${user.email || ""}</td>
-            <td><button class="action-danger" data-delete-user="${user.id}">Loeschen</button></td>
+        const name = user.username || `Fahrer #${user.id}`;
+        const routes = state.routes.filter((route) => route.user?.id === user.id);
+        const km = routes.reduce((sum, route) => sum + (Number(route.distanceKm) || 0), 0);
+        const initials = name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("");
+
+        const card = document.createElement("article");
+        card.className = "user-card";
+        card.innerHTML = `
+            <span class="user-card__avatar" style="--hue:${avatarHue(name)}"></span>
+            <div class="user-card__text">
+                <h3></h3>
+                <p class="user-card__mail"></p>
+            </div>
+            <dl class="user-card__stats">
+                <div><dt>Touren</dt><dd>${routes.length}</dd></div>
+                <div><dt>Kilometer</dt><dd>${toFixedNumber(km, 0)}</dd></div>
+            </dl>
+            <button type="button" class="route-card__icon route-card__delete" data-delete-user="${user.id}" title="Fahrer loeschen">✕</button>
         `;
-        tbody.appendChild(tr);
+        card.querySelector(".user-card__avatar").textContent = initials || "?";
+        card.querySelector("h3").textContent = name;
+        card.querySelector(".user-card__mail").textContent = user.email || "";
+        grid.appendChild(card);
     });
 }
 
@@ -619,25 +2683,277 @@ function renderUserSelect() {
     });
 }
 
+// ---------- Routen-Kacheln ----------
+
+function parseJson(text, fallback) {
+    try {
+        return text ? JSON.parse(text) : fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+function routeWaypoints(route) {
+    const waypoints = parseJson(route.waypointsJson, []);
+    return Array.isArray(waypoints) ? waypoints : [];
+}
+
+function routeMatchesFilter(route) {
+    const { text, minKm, maxKm, onlyFavorites } = state.routeFilter;
+    const km = Number(route.distanceKm) || 0;
+    if (km < minKm || km > maxKm) return false;
+    if (onlyFavorites && !state.favorites.has(route.id)) return false;
+    if (!text) return true;
+
+    const haystack = [route.name, ...routeWaypoints(route).map((w) => w.label)].join(" ").toLowerCase();
+    return haystack.includes(text);
+}
+
+function drawCardMap(container, route) {
+    if (typeof window.L === "undefined") return;
+    const geometry = parseJson(route.geometryJson, []);
+    if (!Array.isArray(geometry) || geometry.length < 2) return;
+
+    const latlngs = geometry.map(([lng, lat]) => [lat, lng]);
+    container.innerHTML = "";
+    const map = L.map(container, {
+        zoomControl: false,
+        attributionControl: false,
+        dragging: false,
+        scrollWheelZoom: false,
+        doubleClickZoom: false,
+        boxZoom: false,
+        keyboard: false,
+        touchZoom: false
+    });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, crossOrigin: true }).addTo(map);
+
+    const line = L.polyline(latlngs, { color: "#2563eb", weight: 4, opacity: 0.95 }).addTo(map);
+    const flag = (cls, symbol) => L.divIcon({
+        className: "",
+        html: `<div class="card-flag ${cls}">${symbol}</div>`,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+    });
+    L.marker(latlngs[0], { icon: flag("start", "") , interactive: false }).addTo(map);
+    L.marker(latlngs[latlngs.length - 1], { icon: flag("end", "⚑"), interactive: false }).addTo(map);
+
+    map.fitBounds(line.getBounds(), { padding: [18, 18] });
+    state.cardMaps.push(map);
+}
+
 function renderRoutes() {
-    const tbody = byId("routes-table");
-    if (!tbody) {
+    const grid = byId("routes-grid");
+    if (!grid) {
         return;
     }
 
-    tbody.innerHTML = "";
+    state.cardMaps.forEach((map) => map.remove());
+    state.cardMaps = [];
+    grid.innerHTML = "";
 
-    state.routes.forEach((route) => {
-        const tr = document.createElement("tr");
-        tr.innerHTML = `
-            <td>${route.id}</td>
-            <td>${route.name || ""}</td>
-            <td>${toFixedNumber(route.distanceKm)}</td>
-            <td>${toFixedNumber(route.elevationGain, 0)}</td>
-            <td>${route.user?.username || "-"}</td>
-            <td><button class="action-danger" data-delete-route="${route.id}">Loeschen</button></td>
-        `;
-        tbody.appendChild(tr);
+    const visible = state.routes.filter(routeMatchesFilter);
+    const count = byId("routes-count");
+    if (count) {
+        count.textContent = visible.length === state.routes.length
+            ? `${state.routes.length} ${state.routes.length === 1 ? "Tour" : "Touren"} gespeichert`
+            : `${visible.length} von ${state.routes.length} Touren`;
+    }
+
+    if (visible.length === 0) {
+        grid.innerHTML = `<p class="routes-empty">${state.routes.length === 0
+            ? 'Noch keine Touren. <a href="/app/map.html">Plane deine erste Tour auf der Karte →</a>'
+            : "Keine Tour passt zu deinen Filtern."}</p>`;
+        return;
+    }
+
+    visible.forEach((route) => appendRouteCard(grid, route, { editable: true }));
+}
+
+function appendRouteCard(grid, route, { editable }) {
+    const favorite = state.favorites.has(route.id);
+    const stops = routeWaypoints(route).map((w) => w.label).filter(Boolean);
+    const facts = [`${toFixedNumber(Number(route.distanceKm))} km`];
+    if (typeof route.durationMin === "number") facts.push(formatDuration(route.durationMin));
+    if (route.elevationGain) facts.push(`${toFixedNumber(Number(route.elevationGain), 0)} hm`);
+    const curve = curvinessLabel(route.curviness);
+    if (curve) facts.push(`〰 ${curve.text}`);
+
+    const info = state.ratings.get(route.id);
+    const shareButton = editable && info?.mine ? `
+        <button type="button" class="route-card__icon route-card__share ${info.shared ? "active" : ""}"
+                data-share-route="${route.id}" title="${info.shared ? "Geteilt – Link anzeigen" : "Route teilen (Link / QR-Code)"}">🔗</button>` : "";
+
+    const card = document.createElement("article");
+    card.className = "route-card";
+    card.innerHTML = `
+        <div class="route-card__map">
+            <div class="route-card__placeholder" aria-hidden="true">🏍</div>
+        </div>
+        ${editable ? `
+        <button type="button" class="route-card__icon route-card__fav ${favorite ? "active" : ""}"
+                data-favorite-route="${route.id}" title="${favorite ? "Aus Favoriten entfernen" : "Als Favorit merken"}">${favorite ? "★" : "☆"}</button>
+        ${shareButton}
+        <button type="button" class="route-card__icon route-card__delete"
+                data-delete-route="${route.id}" title="Route loeschen">✕</button>` : ""}
+        <a class="route-card__body" href="/app/map.html?route=${route.id}">
+            <p class="route-card__facts"></p>
+            <h3 class="route-card__title"></h3>
+            <p class="route-card__sub"></p>
+        </a>
+        ${editable ? ratingMarkup(route.id) : ""}
+    `;
+    card.querySelector(".route-card__facts").textContent = facts.join("  |  ");
+    card.querySelector(".route-card__title").textContent = route.name || `Route #${route.id}`;
+    card.querySelector(".route-card__sub").textContent = stops.length
+        ? stops.join(" – ")
+        : (route.user?.username ? `Fahrer: ${route.user.username}` : "Manuell angelegt");
+
+    grid.appendChild(card);
+    const mapBox = card.querySelector(".route-card__map");
+    mapBox.addEventListener("click", () => { window.location.href = `/app/map.html?route=${route.id}`; });
+    drawCardMap(mapBox, route);
+}
+
+// ---------- Route teilen ----------
+
+const shareState = { routeId: null, url: null };
+
+async function openShareDialog(routeId) {
+    const dialog = byId("share-dialog");
+    if (!dialog) return;
+
+    try {
+        const link = await fetchJson(`/api/routes/${routeId}/share`, { method: "POST" });
+        shareState.routeId = routeId;
+        shareState.url = link.url;
+
+        const route = state.routes.find((r) => r.id === routeId);
+        byId("share-route-name").textContent = route?.name || `Route #${routeId}`;
+        byId("share-url").value = link.url;
+        // SVG kommt vom eigenen Server (ZXing), enthaelt nur Rechtecke
+        byId("share-qr").innerHTML = link.qrSvg;
+        byId("share-native").hidden = !navigator.share;
+        byId("share-copy").textContent = "Kopieren";
+
+        const info = state.ratings.get(routeId);
+        if (info && !info.shared) {
+            info.shared = true;
+            renderRoutes();
+        }
+        dialog.showModal();
+    } catch (error) {
+        setStatus(`Teilen fehlgeschlagen: ${error.message}`, "error");
+    }
+}
+
+function wireShareDialog() {
+    const dialog = byId("share-dialog");
+    if (!dialog) return;
+
+    byId("share-copy").addEventListener("click", async () => {
+        const input = byId("share-url");
+        try {
+            await navigator.clipboard.writeText(input.value);
+        } catch {
+            // ohne HTTPS gibt es keine Clipboard-API -> klassisch markieren und kopieren
+            input.select();
+            document.execCommand?.("copy");
+        }
+        byId("share-copy").textContent = "✓ Kopiert";
+    });
+
+    byId("share-native").addEventListener("click", () => {
+        navigator.share?.({ title: byId("share-route-name").textContent, text: "Schau dir diese Motorradtour an:", url: shareState.url })
+            .catch(() => {});
+    });
+
+    byId("share-revoke").addEventListener("click", async () => {
+        if (!shareState.routeId || !window.confirm("Freigabe beenden? Der bisherige Link funktioniert dann nicht mehr.")) return;
+        try {
+            await fetchJson(`/api/routes/${shareState.routeId}/share`, { method: "DELETE" });
+            const info = state.ratings.get(shareState.routeId);
+            if (info) info.shared = false;
+            dialog.close();
+            renderRoutes();
+            setStatus("Freigabe beendet, der Link ist ungültig.", "ok");
+        } catch (error) {
+            setStatus(`Freigabe konnte nicht beendet werden: ${error.message}`, "error");
+        }
+    });
+
+    // Klick neben den Dialog schliesst ihn
+    dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+    });
+}
+
+function ratingMarkup(routeId) {
+    const info = state.ratings.get(routeId);
+    const mine = info?.myRating || 0;
+    // absteigend im HTML, per row-reverse aufsteigend angezeigt (siehe .stars in styles.css)
+    const stars = [5, 4, 3, 2, 1].map((n) => `
+        <button type="button" class="star ${n <= mine ? "on" : ""}" data-rate-route="${routeId}" data-stars="${n}"
+                title="${n} ${n === 1 ? "Stern" : "Sterne"}" aria-label="Mit ${n} ${n === 1 ? "Stern" : "Sternen"} bewerten">★</button>`).join("");
+    const summary = info?.ratingCount
+        ? `Ø ${toFixedNumber(info.averageRating)} (${info.ratingCount})`
+        : "Noch nicht bewertet";
+    return `<div class="route-card__rating"><div class="stars">${stars}</div><span>${summary}</span></div>`;
+}
+
+function updateRangeBounds() {
+    const minInput = byId("routes-min");
+    const maxInput = byId("routes-max");
+    if (!minInput || !maxInput) return;
+
+    const longest = Math.max(0, ...state.routes.map((r) => Number(r.distanceKm) || 0));
+    const top = Math.max(50, Math.ceil(longest / 50) * 50);
+    const wasAtTop = Number(maxInput.value) >= Number(maxInput.max);
+    minInput.max = maxInput.max = String(top);
+    if (wasAtTop) maxInput.value = String(top);
+    syncRangeFilter();
+}
+
+function syncRangeFilter() {
+    const minInput = byId("routes-min");
+    const maxInput = byId("routes-max");
+    let min = Number(minInput.value);
+    let max = Number(maxInput.value);
+    if (min > max) [min, max] = [max, min];
+
+    const top = Number(maxInput.max);
+    state.routeFilter.minKm = min;
+    state.routeFilter.maxKm = max >= top ? Infinity : max;
+
+    byId("routes-min-label").textContent = `${min} km`;
+    byId("routes-max-label").textContent = max >= top ? `${top}+ km` : `${max} km`;
+    const fill = byId("routes-range-fill");
+    fill.style.left = `${(min / top) * 100}%`;
+    fill.style.right = `${100 - (max / top) * 100}%`;
+}
+
+function wireRouteFilters() {
+    const search = byId("routes-search");
+    if (!search) return;
+
+    search.addEventListener("input", () => {
+        state.routeFilter.text = search.value.trim().toLowerCase();
+        renderRoutes();
+    });
+
+    ["routes-min", "routes-max"].forEach((id) => {
+        byId(id).addEventListener("input", () => {
+            syncRangeFilter();
+            renderRoutes();
+        });
+    });
+
+    document.querySelectorAll("[data-routes-filter]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+            document.querySelectorAll("[data-routes-filter]").forEach((c) => c.classList.toggle("active", c === chip));
+            state.routeFilter.onlyFavorites = chip.dataset.routesFilter === "favorites";
+            renderRoutes();
+        });
     });
 }
 
@@ -649,10 +2965,180 @@ function renderDashboard() {
     const totalDistance = state.routes.reduce((sum, route) => sum + (Number(route.distanceKm) || 0), 0);
     const totalElevation = state.routes.reduce((sum, route) => sum + (Number(route.elevationGain) || 0), 0);
 
-    byId("stat-users").textContent = String(state.users.length);
-    byId("stat-routes").textContent = String(state.routes.length);
-    byId("stat-distance").textContent = `${toFixedNumber(totalDistance)} km`;
-    byId("stat-elevation").textContent = `${toFixedNumber(totalElevation, 0)} hm`;
+    home.gaugeValues = {
+        routes: { value: state.routes.length, min: 10, format: (v) => String(Math.round(v)) },
+        distance: { value: totalDistance, min: 500, format: (v) => `${toFixedNumber(v)} km` },
+        elevation: { value: totalElevation, min: 5000, format: (v) => `${toFixedNumber(v, 0)} hm` },
+        users: { value: state.users.length, min: 5, format: (v) => String(Math.round(v)) }
+    };
+    if (home.cockpitVisible) runGauges();
+
+    renderLatestRoutes();
+}
+
+// ===================== Startseite =====================
+
+const home = {
+    gaugeValues: null,
+    cockpitVisible: false,
+    reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false
+};
+
+// Naechste "runde" Skalenobergrenze (1/2/5 * 10^n), damit der Tacho nie ganz am Anschlag steht
+function niceMax(value, minimum) {
+    const target = Math.max(minimum, value * 1.25);
+    const magnitude = 10 ** Math.floor(Math.log10(target));
+    const step = [1, 2, 5, 10].find((s) => s * magnitude >= target);
+    return step * magnitude;
+}
+
+function buildGaugeTicks() {
+    document.querySelectorAll(".gauge__ticks").forEach((group) => {
+        let markup = "";
+        for (let i = 0; i <= 20; i++) {
+            const angle = (150 + i * 12) * Math.PI / 180;
+            const major = i % 4 === 0;
+            const inner = major ? 62 : 67;
+            markup += `<line class="${major ? "major" : ""}" x1="${100 + inner * Math.cos(angle)}" y1="${100 + inner * Math.sin(angle)}"
+                x2="${100 + 72 * Math.cos(angle)}" y2="${100 + 72 * Math.sin(angle)}"/>`;
+        }
+        group.innerHTML = markup;
+    });
+}
+
+function setGauge(gauge, ratio) {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    gauge.querySelector(".gauge__needle").style.transform = `rotate(${-120 + clamped * 240}deg)`;
+    gauge.querySelector(".gauge__value").style.strokeDashoffset = String(100 - clamped * 100);
+    gauge.classList.toggle("redline", clamped > 0.85);
+}
+
+function countUp(node, to, format, duration) {
+    if (home.reducedMotion) {
+        node.textContent = format(to);
+        return;
+    }
+    const start = performance.now();
+    const step = (now) => {
+        const t = Math.min(1, (now - start) / duration);
+        const eased = 1 - (1 - t) ** 3;
+        node.textContent = format(to * eased);
+        if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+}
+
+// Wie beim Zuendung-An: Nadel schwingt einmal voll aus und faellt dann auf den echten Wert
+function runGauges() {
+    if (!home.gaugeValues) return;
+
+    document.querySelectorAll(".gauge").forEach((gauge, index) => {
+        const config = home.gaugeValues[gauge.dataset.gauge];
+        if (!config) return;
+        const ratio = config.value / niceMax(config.value, config.min);
+        const readout = gauge.querySelector(".gauge__readout strong");
+
+        if (home.reducedMotion) {
+            setGauge(gauge, ratio);
+            readout.textContent = config.format(config.value);
+            return;
+        }
+
+        window.setTimeout(() => {
+            gauge.classList.add("sweep");
+            setGauge(gauge, 1);
+            window.setTimeout(() => {
+                gauge.classList.remove("sweep");
+                setGauge(gauge, ratio);
+                countUp(readout, config.value, config.format, 1100);
+            }, 650);
+        }, index * 140);
+    });
+}
+
+function renderLatestRoutes() {
+    const grid = byId("home-routes");
+    if (!grid) return;
+
+    state.cardMaps.forEach((map) => map.remove());
+    state.cardMaps = [];
+    grid.innerHTML = "";
+
+    const latest = [...state.routes].sort((a, b) => b.id - a.id).slice(0, 3);
+    if (latest.length === 0) {
+        grid.innerHTML = '<p class="routes-empty">Noch keine Touren. <a href="/app/map.html">Plane deine erste Tour auf der Karte →</a></p>';
+        return;
+    }
+    latest.forEach((route) => appendRouteCard(grid, route, { editable: false }));
+}
+
+function initRoadStory() {
+    const path = byId("road-path");
+    const trail = byId("road-trail");
+    const bike = byId("road-bike");
+    const section = byId("so-gehts");
+    if (!path || !trail || !bike || !section) return;
+
+    const length = path.getTotalLength();
+    trail.style.strokeDasharray = String(length);
+    const steps = [...section.querySelectorAll("[data-step]")];
+    const thresholds = [0.1, 0.48, 0.86];
+
+    const place = (progress) => {
+        const at = Math.max(1, progress * length);
+        const point = path.getPointAtLength(at);
+        const behind = path.getPointAtLength(at - 1);
+        const angle = Math.atan2(point.y - behind.y, point.x - behind.x) * 180 / Math.PI;
+        bike.setAttribute("transform", `translate(${point.x} ${point.y}) rotate(${angle})`);
+        trail.style.strokeDashoffset = String(length * (1 - progress));
+        steps.forEach((step, i) => step.classList.toggle("active", progress >= thresholds[i]));
+    };
+
+    if (home.reducedMotion) {
+        place(1);
+        return;
+    }
+
+    let ticking = false;
+    const update = () => {
+        ticking = false;
+        const rect = section.getBoundingClientRect();
+        const viewport = window.innerHeight;
+        // 0 wenn die Sektion unten reinkommt, 1 wenn sie etwas ueber der Mitte steht
+        const progress = (viewport * 0.9 - rect.top) / (rect.height * 0.9);
+        place(Math.max(0.02, Math.min(1, progress)));
+    };
+
+    window.addEventListener("scroll", () => {
+        if (!ticking) {
+            ticking = true;
+            requestAnimationFrame(update);
+        }
+    }, { passive: true });
+    window.addEventListener("resize", update);
+    update();
+}
+
+function initHome() {
+    if (currentPage !== "dashboard") return;
+
+    buildGaugeTicks();
+    initRoadStory();
+
+    const cockpit = byId("cockpit");
+    if (!cockpit || home.reducedMotion || !("IntersectionObserver" in window)) {
+        home.cockpitVisible = true;
+        return;
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+            observer.disconnect();
+            home.cockpitVisible = true;
+            runGauges();
+        }
+    }, { threshold: 0.35 });
+    observer.observe(cockpit);
 }
 
 async function refreshDashboard() {
@@ -667,6 +3153,7 @@ async function refreshCurrentPageData() {
     }
 
     if (currentPage === "users") {
+        await loadRoutes();
         await loadUsers();
         return;
     }
@@ -734,19 +3221,15 @@ function wireUserForm() {
         }
     });
 
-    const table = byId("users-table");
-    if (!table) {
+    const grid = byId("users-grid");
+    if (!grid) {
         return;
     }
 
-    table.addEventListener("click", async (event) => {
-        const target = event.target;
-        if (!(target instanceof HTMLButtonElement)) {
-            return;
-        }
-
-        const userId = target.dataset.deleteUser;
-        if (!userId) {
+    grid.addEventListener("click", async (event) => {
+        const target = event.target instanceof Element ? event.target.closest("button") : null;
+        const userId = target?.dataset.deleteUser;
+        if (!userId || !window.confirm("Diesen Fahrer wirklich loeschen? Die Touren bleiben erhalten, nur ohne Fahrer.")) {
             return;
         }
 
@@ -790,19 +3273,57 @@ function wireRouteForm() {
         }
     });
 
-    const table = byId("routes-table");
-    if (!table) {
+    const grid = byId("routes-grid");
+    if (!grid) {
         return;
     }
 
-    table.addEventListener("click", async (event) => {
-        const target = event.target;
-        if (!(target instanceof HTMLButtonElement)) {
+    grid.addEventListener("click", async (event) => {
+        const target = event.target instanceof Element ? event.target.closest("button") : null;
+        if (!target) {
+            return;
+        }
+
+        const rateId = target.dataset.rateRoute;
+        if (rateId) {
+            const stars = Number(target.dataset.stars);
+            try {
+                const overview = await fetchJson(`/api/routes/${rateId}/rating`, {
+                    method: "POST",
+                    body: JSON.stringify({ stars })
+                });
+                state.ratings.set(overview.id, overview);
+                target.closest(".route-card__rating").outerHTML = ratingMarkup(overview.id);
+                setStatus(`Mit ${stars} ${stars === 1 ? "Stern" : "Sternen"} bewertet.`, "ok");
+            } catch (error) {
+                setStatus(`Bewertung fehlgeschlagen: ${error.message}`, "error");
+            }
+            return;
+        }
+
+        const shareId = target.dataset.shareRoute;
+        if (shareId) {
+            await openShareDialog(Number(shareId));
+            return;
+        }
+
+        const favoriteId = target.dataset.favoriteRoute;
+        if (favoriteId) {
+            const id = Number(favoriteId);
+            const isFavorite = state.favorites.has(id);
+            try {
+                await fetchJson(`/api/routes/${id}/favorite`, { method: isFavorite ? "DELETE" : "POST" });
+                if (isFavorite) state.favorites.delete(id); else state.favorites.add(id);
+                renderRoutes();
+                setStatus(isFavorite ? "Aus Favoriten entfernt." : "Als Favorit gemerkt.", "ok");
+            } catch (error) {
+                setStatus(`Favorit konnte nicht gespeichert werden: ${error.message}`, "error");
+            }
             return;
         }
 
         const routeId = target.dataset.deleteRoute;
-        if (!routeId) {
+        if (!routeId || !window.confirm("Diese Route wirklich loeschen?")) {
             return;
         }
 
@@ -816,71 +3337,24 @@ function wireRouteForm() {
     });
 }
 
-function wireGpxActions() {
-    const uploadForm = byId("gpx-upload-form");
-    const trackForm = byId("track-form");
-
-    if (!uploadForm && !trackForm) {
-        return;
-    }
-
-    uploadForm?.addEventListener("submit", async (event) => {
-        event.preventDefault();
-
-        const fileInput = byId("gpx-file");
-        if (!(fileInput instanceof HTMLInputElement) || !fileInput.files || fileInput.files.length === 0) {
-            setStatus("Bitte eine GPX-Datei auswaehlen.", "error");
-            return;
-        }
-
-        const formData = new FormData();
-        formData.append("file", fileInput.files[0]);
-
-        try {
-            const response = await fetch("/api/gpx/upload", {
-                method: "POST",
-                body: formData
-            });
-
-            const text = await response.text();
-            if (!response.ok) {
-                setStatus(`Fehler beim GPX-Upload: HTTP ${response.status}: ${text}`, "error");
-                return;
-            }
-
-            byId("gpx-output").textContent = text;
-            setStatus("GPX-Upload erfolgreich.", "ok");
-        } catch (error) {
-            setStatus(`Fehler beim GPX-Upload: ${error.message}`, "error");
-        }
-    });
-
-    trackForm?.addEventListener("submit", async (event) => {
-        event.preventDefault();
-
-        const id = byId("track-id").value;
-        try {
-            const track = await fetchJson(`/api/gpx/track/${id}`);
-            byId("gpx-output").textContent = JSON.stringify(track, null, 2);
-            setStatus(`Track #${id} geladen.`, "ok");
-        } catch (error) {
-            setStatus(`Track konnte nicht geladen werden: ${error.message}`, "error");
-        }
-    });
-}
-
 async function boot() {
+    registerServiceWorker();
     initScrollEffects();
+    initHome();
     wireNavigation();
     wireMapControls();
     wireUserForm();
     wireRouteForm();
-    wireGpxActions();
+    wireRouteFilters();
+    wireShareDialog();
 
     try {
+        await loadCurrentUser();
+
         if (currentPage === "dashboard") {
             await refreshDashboard();
         } else if (currentPage === "users") {
+            await loadRoutes();
             await loadUsers();
         } else if (currentPage === "routes") {
             await Promise.all([loadUsers(), loadRoutes()]);

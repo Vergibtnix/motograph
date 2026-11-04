@@ -3,11 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
     <title>Motograph – Karte</title>
     <link rel="stylesheet" href="/app/styles.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
 </head>
-<body data-page="map">
+<body data-page="map" class="page-map">
 <header class="topbar">
     <div class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
@@ -20,60 +28,204 @@
         <a class="topbar-tab" href="/app/index.html" data-page="dashboard">Dashboard</a>
         <a class="topbar-tab active" href="/app/map.html" data-page="map">Karte</a>
         <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
+        <a class="topbar-tab" href="/app/rides.html" data-page="rides">Ausfahrten</a>
         <a class="topbar-tab" href="/app/users.html" data-page="users">Benutzer</a>
-        <a class="topbar-tab" href="/app/gpx.html" data-page="gpx">GPX</a>
     </nav>
-    <div class="top-actions"><span class="badge">No Login Mode</span></div>
+    <div class="top-actions"><span class="badge">…</span></div>
 </header>
 
-<main class="app-stage">
-    <section class="stage-header">
-        <p class="stage-kicker">Karte</p>
-        <h3>Calimoto-inspirierte Tourenplanung mit Karte, Suche und Zwischenzielen.</h3>
-        <p>Suche einen Ort, setze Zwischenziele per Klick und lass dir deine Tour direkt auf der Karte anzeigen.</p>
-    </section>
+<main class="map-fullscreen">
+    <div id="tour-map" class="tour-map" aria-label="Motograph Karte"></div>
 
-    <section class="card map-view">
-        <div class="map-view__header">
+    <aside class="map-panel" id="map-panel">
+        <div class="map-panel__head">
             <div>
                 <p class="stage-kicker">Tourenplaner</p>
-                <h2>Deine Karte fuer Routen und Orientierung</h2>
-                <p>Die Karte ist bewusst klar gehalten, damit du Ziele, Zwischenstopps und deinen Standort schnell erkennst.</p>
+                <h2>Route planen</h2>
             </div>
-            <div class="map-view__stats">
-                <article><span>Streckenpunkte</span><strong id="map-points">0</strong></article>
-                <article><span>Routenlaenge</span><strong id="map-distance">0.0 km</strong></article>
-                <article><span>Dauer</span><strong id="map-duration">-</strong></article>
-            </div>
+            <button type="button" id="map-panel-toggle" class="map-panel__toggle" aria-expanded="true" aria-controls="map-panel-body" title="Panel ein-/ausklappen">⌃</button>
         </div>
 
-        <div class="map-shell">
-            <div id="tour-map" class="tour-map" aria-label="Motograph Karte"></div>
+        <div class="map-panel__body" id="map-panel-body">
+            <div id="stops-list" class="stops-list"></div>
+            <button type="button" id="stop-add" class="stop-add">+ Zwischenstopp hinzufügen</button>
 
-            <aside class="map-panel">
-                <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
+            <div class="route-options" role="group" aria-label="Streckenoptionen">
+                <label class="toggle"><input type="checkbox" id="avoid-motorway"> 🛣 Ohne Autobahn</label>
+                <label class="toggle"><input type="checkbox" id="avoid-toll"> 💶 Ohne Maut</label>
+                <label class="toggle toggle--curvy" title="Meidet Autobahnen und nimmt die kurvigste Alternative (bei Start + Ziel ohne Zwischenstopps)">
+                    <input type="checkbox" id="curvy"> 〰 Kurvig</label>
+            </div>
+            <p id="route-options-info" class="poi-info warn" hidden></p>
 
-                <div id="stops-list" class="stops-list"></div>
-                <button type="button" id="stop-add" class="stop-add">+ Zwischenstopp hinzufügen</button>
-
-                <p class="map-hint">
-                    Tipp: Tippe eine Adresse ein und drücke Enter, oder klicke auf die Karte.
-                    Mit ⋮⋮ sortierst du die Punkte, Marker kannst du verschieben.
-                </p>
-
-                <label>Routenname
-                    <input type="text" id="route-save-name" placeholder="z.B. Wochenendrunde Tegernsee">
-                </label>
-
-                <div class="map-actions">
-                    <button type="button" id="route-save" class="primary" disabled>Speichern</button>
-                    <button type="button" id="map-locate">Standort</button>
-                    <button type="button" id="map-reset">Entfernen</button>
+            <details class="roundtrip">
+                <summary>🎲 Rundtour erzeugen</summary>
+                <p class="map-hint">Start setzen, Länge und Richtung wählen &ndash; Motograph baut eine Runde zurück zum Start.
+                    Mit „Kurvig“ werden mehrere Runden probiert und die kurvigste genommen.</p>
+                <div class="roundtrip__row">
+                    <select id="roundtrip-mode" aria-label="Rundtour nach Zeit oder Strecke">
+                        <option value="time" selected>⏱ Fahrzeit</option>
+                        <option value="km">📏 Strecke</option>
+                    </select>
+                    <select id="roundtrip-hours" aria-label="Fahrzeit">
+                        <option value="1">ca. 1 Stunde</option>
+                        <option value="1.5">ca. 1,5 Stunden</option>
+                        <option value="2" selected>ca. 2 Stunden</option>
+                        <option value="3">ca. 3 Stunden</option>
+                        <option value="4">ca. 4 Stunden</option>
+                        <option value="6">ca. 6 Stunden</option>
+                    </select>
+                    <select id="roundtrip-km" aria-label="Strecke" hidden>
+                        <option value="50">ca. 50 km</option>
+                        <option value="80">ca. 80 km</option>
+                        <option value="100" selected>ca. 100 km</option>
+                        <option value="150">ca. 150 km</option>
+                        <option value="200">ca. 200 km</option>
+                        <option value="300">ca. 300 km</option>
+                    </select>
                 </div>
+                <div class="roundtrip__row">
+                    <select id="roundtrip-direction" aria-label="Richtung">
+                        <option value="" selected>🎲 Beliebige Richtung</option>
+                        <option value="0">⬆ Norden</option>
+                        <option value="45">↗ Nordosten</option>
+                        <option value="90">➡ Osten</option>
+                        <option value="135">↘ Südosten</option>
+                        <option value="180">⬇ Süden</option>
+                        <option value="225">↙ Südwesten</option>
+                        <option value="270">⬅ Westen</option>
+                        <option value="315">↖ Nordwesten</option>
+                    </select>
+                    <button type="button" id="roundtrip-go" class="primary">Los</button>
+                </div>
+            </details>
 
-                <a href="/app/routes.html" class="ghost-btn">Gespeicherte Routen ansehen</a>
-            </aside>
+            <div class="map-view__stats">
+                <article><span>Punkte</span><strong id="map-points">0</strong></article>
+                <article><span>Länge</span><strong id="map-distance">0.0 km</strong></article>
+                <article><span>Dauer</span><strong id="map-duration">-</strong></article>
+                <article><span>Höhenmeter</span><strong id="map-elevation">-</strong></article>
+                <article title="Richtungswechsel pro Kilometer"><span>Kurven</span><strong id="map-curviness">-</strong></article>
+                <article><span>Wetter</span><strong id="map-weather">-</strong></article>
+            </div>
+
+            <div class="weather-box">
+                <label class="weather-box__depart">🕘 Abfahrt
+                    <input type="datetime-local" id="depart-at" step="900">
+                </label>
+                <p id="weather-info" class="poi-info" hidden></p>
+            </div>
+
+            <div class="offline-tiles" id="offline-tiles" hidden
+                 title="Kacheln, die du schon angesehen hast, zeigt die Karte auch ohne Netz. Tipp: Route vor der Fahrt im WLAN einmal entlang zoomen.">
+                <span id="offline-tiles-count"></span>
+                <button type="button" id="offline-tiles-clear" class="link-btn">Leeren</button>
+            </div>
+
+            <div class="poi-box">
+                <div class="poi-box__toggles">
+                    <label class="toggle"><input type="checkbox" id="poi-fuel" checked> ⛽ Tankstellen</label>
+                    <label class="toggle"><input type="checkbox" id="poi-rest" checked> ☕ Raststätten</label>
+                    <label class="toggle"><input type="checkbox" id="poi-pass" checked> ⛰ Pässe</label>
+                </div>
+                <p id="poi-info" class="poi-info" hidden></p>
+            </div>
+
+            <label>Routenname
+                <input type="text" id="route-save-name" placeholder="z.B. Wochenendrunde Tegernsee">
+            </label>
+
+            <button type="button" id="drive-start" class="primary drive-start" disabled>▶ Navigation starten</button>
+
+            <div class="map-actions">
+                <button type="button" id="route-save" class="primary" disabled>Speichern</button>
+                <button type="button" id="map-locate">Standort</button>
+                <button type="button" id="map-reset">Entfernen</button>
+            </div>
+
+            <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
+
+            <p class="map-hint">
+                Tipp: Adresse eingeben und Enter drücken oder auf die Karte klicken.
+                Mit ⋮⋮ sortierst du die Punkte, Marker kannst du verschieben.
+            </p>
+
+            <a href="/app/routes.html" class="ghost-btn">Gespeicherte Routen ansehen →</a>
         </div>
+    </aside>
+
+    <section class="trip-card" id="trip-card" aria-label="Unterwegs">
+        <header class="trip-card__head">
+            <strong>Unterwegs</strong>
+            <button type="button" id="trip-toggle" class="trip-card__toggle" aria-expanded="true" aria-controls="trip-body" title="Anzeige ein-/ausklappen">⌃</button>
+        </header>
+        <div class="trip-card__body" id="trip-body">
+            <div class="trip-here">
+                <span class="trip-here__dot" aria-hidden="true"></span>
+                <div>
+                    <span class="trip-label">Dein Standort</span>
+                    <strong id="trip-here-name">Noch nicht ermittelt</strong>
+                    <span id="trip-here-detail" class="trip-detail"></span>
+                </div>
+                <button type="button" id="trip-live" class="trip-live">Anzeigen</button>
+            </div>
+            <ol id="trip-stops" class="trip-stops"></ol>
+        </div>
+    </section>
+
+    <section class="elevation-panel" id="elevation-panel" hidden aria-label="Höhenprofil">
+        <header class="elevation-panel__head">
+            <strong>Höhenprofil</strong>
+            <span id="elevation-summary"></span>
+            <button type="button" id="elevation-toggle" class="elevation-panel__toggle" title="Höhenprofil ein-/ausklappen">⌄</button>
+        </header>
+        <div class="elevation-panel__chart" id="elevation-chart">
+            <svg id="elevation-svg" preserveAspectRatio="none"></svg>
+            <div class="elevation-panel__cursor" id="elevation-cursor" hidden></div>
+            <div class="elevation-panel__tip" id="elevation-tip" hidden></div>
+        </div>
+    </section>
+
+    <!-- Fahreransicht (Navigation) -->
+    <section class="drive" id="drive" hidden aria-label="Navigation">
+        <div class="drive-top">
+        <div class="drive-banner" id="drive-banner" role="status" aria-live="polite">
+            <div class="drive-banner__main">
+                <div class="drive-banner__icon" id="drive-icon" aria-hidden="true"></div>
+                <div class="drive-banner__text">
+                    <strong id="drive-distance">GPS…</strong>
+                    <span id="drive-road">Warte auf deinen Standort</span>
+                    <small id="drive-instruction"></small>
+                </div>
+            </div>
+            <div class="drive-banner__then" id="drive-then" hidden>
+                <span>Dann</span><span class="drive-then__icon" id="drive-then-icon" aria-hidden="true"></span>
+            </div>
+        </div>
+
+        <div class="drive-alert" id="drive-alert" hidden></div>
+        </div>
+
+        <div class="drive-side">
+            <button type="button" id="drive-mute" title="Sprachansagen an/aus" aria-pressed="false">🔊</button>
+            <button type="button" id="drive-compass" title="Fahrtrichtung oben / Norden oben">🧭</button>
+            <button type="button" id="drive-zoom-in" title="Hineinzoomen">+</button>
+            <button type="button" id="drive-zoom-out" title="Herauszoomen">−</button>
+        </div>
+
+        <div class="drive-speed" id="drive-speed" aria-label="Geschwindigkeit"><strong>–</strong><span>km/h</span></div>
+
+        <button type="button" class="drive-recenter" id="drive-recenter" hidden>◎ Zentrieren</button>
+
+        <footer class="drive-bottom">
+            <button type="button" id="drive-exit" class="drive-exit" title="Navigation beenden" aria-label="Navigation beenden">✕</button>
+            <div class="drive-bottom__eta">
+                <strong id="drive-eta">–</strong>
+                <span id="drive-rest">–</span>
+            </div>
+            <button type="button" id="drive-overview" class="drive-overview" title="Ganze Route zeigen">Übersicht</button>
+        </footer>
+        <p class="drive-attrib">&copy; OpenStreetMap-Mitwirkende</p>
     </section>
 </main>
 

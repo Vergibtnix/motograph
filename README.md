@@ -4,7 +4,7 @@ Motograph ist eine lokale Webanwendung zur Verwaltung von Motorrad-Touren.
 
 ## Projektidee und Zweck
 
-Motograph loest ein einfaches Problem: Tourdaten liegen oft verteilt in Notizen, GPX-Dateien und Messenger-Chats.
+Motograph loest ein einfaches Problem: Tourdaten liegen oft verteilt in Notizen, Apps und Messenger-Chats.
 Die Anwendung bringt diese Daten an einem Ort zusammen.
 
 ### Vision
@@ -20,9 +20,36 @@ Eine nachvollziehbare Tour-Historie aufbauen, die spaeter auch fuer Teamfahrten 
 ### Kernfunktionen
 
 - Benutzer anlegen und loeschen
+- Touren auf der Karte planen (Start, Ziel, Zwischenstopps) und speichern
+- Strecke ohne Autobahn und/oder ohne Maut berechnen (dafuer wird statt OSRM der freie Valhalla-Server
+  der FOSSGIS genutzt, Motorrad-Profil; eigener Server ueber `VALHALLA_URL`)
+- "Unterwegs"-Anzeige: Live-Standort, alle Halte mit km/Fahrzeit und naechster Halt
+- Navigation ("Navigation starten"): Fahreransicht mit Abbiegehinweisen, Sprachansagen, Karte in Fahrtrichtung,
+  Ankunftszeit und automatischer Neuberechnung, wenn man von der Route abkommt.
+  Zum Testen am PC `map.html?sim` aufrufen, dann wird die Route automatisch abgefahren.
+  Auf dem Handy braucht der Standort HTTPS (oder `localhost`): siehe [HTTPS im Heimnetz](#https-im-heimnetz-handy).
+- Tankstellen, Raststaetten/Rastplaetze und Paesse entlang der Route bzw. im Kartenausschnitt (OpenStreetMap)
+- "Kurvig"-Modus: meidet Autobahnen und nimmt (bei Start + Ziel ohne Zwischenstopps) die kurvigste von bis zu
+  drei Valhalla-Alternativen. Jede Route bekommt einen Kurvigkeits-Wert (Grad Richtungswechsel pro km, siehe
+  `GeoUtils.curviness`): < 40 kaum Kurven, < 80 leicht kurvig, < 150 kurvig, darueber sehr kurvig
+- Rundtour-Generator: nach Fahrzeit oder km, in eine Himmelsrichtung oder zufaellig. Mit "Kurvig" werden drei
+  Runden probiert und die kurvigste mit passender Laenge genommen
+- Wetter unterwegs: Abfahrtszeit waehlen, dann zeigt die Karte Temperatur, Regenrisiko und Boeen an jedem Halt
+  und etwa alle 30 Fahrminuten zur jeweiligen Ankunftszeit (Open-Meteo, ohne API-Key, bis 16 Tage voraus),
+  inkl. Warnung bei Regen, Sturmboeen oder Glaettegefahr
+- Routen teilen: Link + QR-Code (Routen-Seite, 🔗 auf der Kachel). Der Link (`/app/share.html?t=...`) funktioniert
+  ohne Konto; angemeldete Fahrer koennen die Route mit "In Motograph uebernehmen" in ihre Routen speichern.
+  "Freigabe beenden" macht den Link ungueltig
+- Ausfahrten (`/app/rides.html`): Termin, Treffpunkt, optional eine Route; andere sagen zu/vielleicht/ab.
+  Wetter am Treffpunkt zur Startzeit wird angezeigt
+- Gruppen-Livekarte (`/app/live.html?ride=<id>`, ueber "Live-Karte" bei der Ausfahrt): alle Teilnehmer teilen
+  ihren Standort per WebSocket (`/ws/live`) und sehen sich gegenseitig. Wer mehr als 2,5 km hinter der Spitze
+  liegt (ohne Route: 3 km vom Gruppenmittelpunkt), gilt als abgehaengt und wird allen gemeldet; ausserdem
+  "abseits der Route" (> 1 km) und "Signal weg" (90 s keine Position). Positionen bleiben nur im Speicher.
+  Zum Testen am PC: `live.html?ride=<id>&sim` faehrt die Route ab; mit zweitem Konto in einem anderen Browser
+  sieht man die Gruppe
 - Routen erfassen (Name, Distanz, Hoehenmeter)
-- GPX-Datei hochladen
-- Track per ID abrufen
+- Routen als Favoriten merken
 - Dashboard mit Kennzahlen
 
 ## Frontend
@@ -51,6 +78,76 @@ docker compose up -d
 4. Frontend oeffnen:
 
 - `http://localhost:8090/app/index.html` (lokaler JVM-Start mit `server.port=8090`)
+
+## Login & Registrierung (Keycloak)
+
+`docker compose up -d` startet auch Keycloak (`http://localhost:8180`, Admin-Konsole: `admin` / `admin`).
+Der Realm `motograph` samt Client `motograph-app` und Testbenutzer `demo` / `demo` wird beim ersten Start
+aus `keycloak/motograph-realm.json` importiert.
+
+- Alle Seiten und `/api/**` erfordern einen Login; nicht angemeldete Browser landen auf der Keycloak-Anmeldeseite
+  (dort gibt es auch den Link "Registrieren")
+- `/register` oeffnet direkt das Registrierungsformular
+- `GET /api/me` liefert den angemeldeten Benutzer; beim ersten Login wird er automatisch in `users` angelegt
+- Schreibende API-Aufrufe brauchen den Header `X-XSRF-TOKEN` (Wert aus dem Cookie `XSRF-TOKEN`)
+
+Aenderungen an der Realm-Datei greifen nur bei einem frischen Keycloak
+(`docker compose down` und Volume `motograph-keycloak-data` loeschen).
+
+## HTTPS im Heimnetz (Handy)
+
+GPS, Service Worker und "App installieren" gehen im Browser nur mit HTTPS oder auf `localhost`.
+Ein Caddy-Container stellt deshalb alles unter `https://<PC-IP>:8443` bereit, Keycloak inklusive
+(unter derselben Adresse, sonst wuerde der Login auf dem Handy auf "localhost" zeigen).
+
+```powershell
+.\scripts\https-setup.ps1          # App im Docker
+.\scripts\https-setup.ps1 -Ide     # App aus der IDE (Port 8083); dort KEYCLOAK_URL=https://<PC-IP>:8443 setzen
+```
+
+Das Skript erkennt die IP, schreibt `.env` (`MOTOGRAPH_HOST`, `KEYCLOAK_PUBLIC_URL`, `MOTOGRAPH_UPSTREAM`),
+startet die Container, traegt die neue Adresse als erlaubte Weiterleitung im Keycloak-Client ein und legt das
+Root-Zertifikat unter `certs/motograph-root-ca.crt` ab.
+
+Handy (gleiches WLAN):
+1. `http://<PC-IP>:8088/motograph-ca.crt` oeffnen und als CA-Zertifikat installieren
+   (Android: Einstellungen > Sicherheit > Verschluesselung > Zertifikat installieren > CA-Zertifikat;
+   iPhone: Profil installieren, dann Einstellungen > Allgemein > Info > Zertifikatsvertrauen einschalten).
+   Ohne vertrautes Zertifikat geht zwar die Seite nach einer Warnung auf, aber kein Service Worker.
+2. `https://<PC-IP>:8443` oeffnen, anmelden, "App installieren" (Knopf oben oder Browsermenue)
+
+Aendert sich die IP (anderes WLAN), das Skript einfach erneut ausfuehren. Ohne `.env` laeuft alles wie
+bisher ueber `http://localhost`. Die Windows-Firewall muss eingehende Verbindungen auf 8443/8088 erlauben.
+
+## App installieren & offline (PWA)
+
+- `manifest.webmanifest` + Icons (`scripts/generate-icons.mjs` erzeugt sie neu) machen Motograph installierbar,
+  mit Schnellzugriffen auf Karte, Ausfahrten und Routen
+- Service Worker `sw.js`:
+  - Seiten: zuerst aus dem Netz, im Funkloch die zuletzt geladene Version
+  - CSS/JS/Icons: sofort aus dem Cache, im Hintergrund aktualisiert
+  - `/api/me`, Routen und Ausfahrten: zuletzt geladene Antwort offline verfuegbar (wird beim Abmelden geloescht)
+  - Kartenkacheln: alle angesehenen Kacheln werden gespeichert (max. ca. 4000, aelteste fliegen raus).
+    Tipp: Route vor der Fahrt im WLAN einmal entlang zoomen. Gezieltes Vorab-Laden ganzer Gebiete ist ueber
+    `tile.openstreetmap.org` laut [Tile-Policy](https://operations.osmfoundation.org/policies/tiles/) nicht erlaubt;
+    dafuer braeuchte es einen eigenen Kachel-Server oder einen Anbieter, der das erlaubt
+- Offline geht: gespeicherte Routen ansehen, Karte, eigener Standort. Nicht offline: neue Routen berechnen,
+  Wetter, POIs, Live-Karte
+
+## Tests
+
+```powershell
+./mvnw.cmd test -Dtest='*Test,!MotographApplicationTests'   # ohne Datenbank
+./mvnw.cmd test                                               # alles, braucht laufende Datenbank (docker compose up -d)
+```
+
+- `RoutingServiceTest`: gegen einen lokalen Fake-Valhalla/OSRM-Server (prueft auch, was gesendet wird:
+  Autobahn/Maut meiden, Alternativen fuer "kurvig", Fehlermeldungen, Hoehenprofil)
+- `RouteServiceTest`: Anlegen mit aktuellem Benutzer, Loeschen in der richtigen Reihenfolge
+- `SecurityConfigTest`: wer was ohne Login darf (geteilte Routen, PWA-Dateien), 401 statt Redirect fuer die API,
+  CSRF-Ablauf genau wie in `app.js`, Login/Registrierung/Logout ueber Keycloak
+- `ForwardedHeadersTest`: hinter Caddy zeigen Login- und Logout-Weiterleitungen auf `https://<PC-IP>:8443`
+- `GeoUtilsTest`, `LiveRideServiceTest`: Kurvigkeit, wer ist abgehaengt
 
 ## API-Beispiele
 

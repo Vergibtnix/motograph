@@ -13,8 +13,69 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://motograph-db:5432/motograph
       SPRING_DATASOURCE_USERNAME: motograph
       SPRING_DATASOURCE_PASSWORD: motograph
+      # Mit eigenem Routing-Server: OSRM_URL=http://motograph-osrm:5000 docker compose --profile routing up
+      OSRM_URL: ${OSRM_URL:-https://router.project-osrm.org}
+      # Browser spricht Keycloak ueber localhost (bzw. mit HTTPS ueber Caddy) an, das Backend intern ueber den Container-Namen
+      KEYCLOAK_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      KEYCLOAK_INTERNAL_URL: http://motograph-keycloak:8080
     depends_on:
       - motograph-db
+      - motograph-keycloak
+    networks:
+      - motograph-net
+
+  # Login & Registrierung. Admin-Konsole: http://localhost:8180 (admin / admin)
+  # Realm "motograph" wird beim ersten Start aus keycloak/motograph-realm.json importiert.
+  motograph-keycloak:
+    container_name: motograph-keycloak
+    image: quay.io/keycloak/keycloak:26.0.7
+    restart: unless-stopped
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Mit HTTPS (scripts/https-setup.ps1): https://<PC-IP>:8443, Keycloak laeuft dann hinter Caddy
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://motograph-keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on:
+      - motograph-keycloak-db
+    networks:
+      - motograph-net
+
+  motograph-keycloak-db:
+    container_name: motograph-keycloak-db
+    image: postgres:16
+    restart: always
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+      POSTGRES_DB: keycloak
+    volumes:
+      - motograph-keycloak-data:/var/lib/postgresql/data
+    networks:
+      - motograph-net
+
+  # Eigener Routing-Server. Startet nur mit "--profile routing".
+  # Vorher einmalig Kartendaten vorbereiten: scripts/osrm-prepare.ps1 (legt osrm-data/region.osrm* an)
+  motograph-osrm:
+    container_name: motograph-osrm
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    profiles: ["routing"]
+    restart: unless-stopped
+    command: osrm-routed --algorithm mld --max-table-size 1000 /data/region.osrm
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./osrm-data:/data
     networks:
       - motograph-net
 
@@ -30,6 +91,29 @@ services:
       - "15432:5432"
     volumes:
       - motograph-db-data:/var/lib/postgresql/data
+    networks:
+      - motograph-net
+
+  # HTTPS im Heimnetz (GPS, Service Worker und "App installieren" brauchen HTTPS, ausser auf localhost).
+  # Einrichten: scripts/https-setup.ps1 -> https://<PC-IP>:8443
+  motograph-caddy:
+    container_name: motograph-caddy
+    image: caddy:2.8.4
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+      - "8088:8088"
+    environment:
+      MOTOGRAPH_HOST: ${MOTOGRAPH_HOST:-127.0.0.1}
+      MOTOGRAPH_UPSTREAM: ${MOTOGRAPH_UPSTREAM:-motograph-backend:8082}
+    extra_hosts:
+      # App aus der IDE erreichen (MOTOGRAPH_UPSTREAM=host.docker.internal:8083)
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - motograph-caddy-data:/data
+    depends_on:
+      - motograph-keycloak
     networks:
       - motograph-net
 
@@ -49,3 +133,6 @@ networks:
 
 volumes:
   motograph-db-data:
+  motograph-keycloak-data:
+  # Lokale CA + Zertifikate von Caddy (bleibt erhalten, damit das Handy dem Zertifikat weiter vertraut)
+  motograph-caddy-data:

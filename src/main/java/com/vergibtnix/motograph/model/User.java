@@ -1,5 +1,7 @@
 package com.vergibtnix.motograph.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
 @Entity
@@ -12,7 +14,13 @@ public class User {
 
     private String username;
     private String email;
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
+
+    // "sub" aus dem Keycloak-Token
+    @JsonIgnore
+    @Column(unique = true)
+    private String keycloakId;
 
     public User() {}
 
@@ -48,5 +56,13 @@ public class User {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public String getKeycloakId() {
+        return keycloakId;
+    }
+
+    public void setKeycloakId(String keycloakId) {
+        this.keycloakId = keycloakId;
     }
 }

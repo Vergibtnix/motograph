@@ -3,6 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
     <title>Motograph – Benutzer</title>
     <link rel="stylesheet" href="/app/styles.css">
 </head>
@@ -19,17 +27,17 @@
         <a class="topbar-tab" href="/app/index.html" data-page="dashboard">Dashboard</a>
         <a class="topbar-tab" href="/app/map.html" data-page="map">Karte</a>
         <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
+        <a class="topbar-tab" href="/app/rides.html" data-page="rides">Ausfahrten</a>
         <a class="topbar-tab active" href="/app/users.html" data-page="users">Benutzer</a>
-        <a class="topbar-tab" href="/app/gpx.html" data-page="gpx">GPX</a>
     </nav>
-    <div class="top-actions"><span class="badge">No Login Mode</span></div>
+    <div class="top-actions"><span class="badge">…</span></div>
 </header>
 
 <section class="hero hero--inner reveal">
     <div class="hero-copy">
         <p class="stage-kicker">Benutzer</p>
-        <h2>Verwalte Fahrer, Teams und Zugaenge mit einem klaren Startbereich.</h2>
-        <p>Die Seite bleibt oben visuell ruhig – und beim Scrollen erscheint die volle Benutzerverwaltung ueber die gesamte Bildschirmhoehe.</p>
+        <h2>Deine Fahrer, ihre Touren und Kilometer.</h2>
+        <p>Lege Fahrer fuer deine Gruppe an und behalte im Blick, wer wie viel unterwegs war.</p>
         <div class="hero-actions">
             <button class="nav-btn primary" data-scroll-to="app-stage" type="button">Zur Verwaltung</button>
             <a class="nav-btn" href="/app/routes.html">Zu den Routen</a>
@@ -49,54 +57,37 @@
     </button>
 </section>
 
-<main class="app-stage">
+<main class="app-stage" id="app-stage">
     <section class="stage-header">
         <p class="stage-kicker">Benutzer</p>
-        <h3>Verwalte Fahrer, Teams und Zugriffe an einem Ort.</h3>
-        <p>Hier kannst du Benutzer anlegen, pflegen und direkt in der Verwaltung loeschen.</p>
+        <h3>Deine Fahrer und ihre Kilometer.</h3>
+        <p>Lege Fahrer an und sieh auf einen Blick, wer wie viele Touren und Kilometer gesammelt hat.</p>
     </section>
-    <div class="layout">
-        <aside class="sidebar card">
-            <h3>Konzept</h3>
-            <p>Die Benutzerseite ist fuer kleine Gruppen gedacht, damit Tourdaten nicht verloren gehen.</p>
+
+    <section id="view-users" class="routes-browser view">
+        <form id="user-form" class="user-form">
+            <label class="field">
+                <span class="field__label">Username</span>
+                <input type="text" id="user-username" required autocomplete="off">
+            </label>
+            <label class="field">
+                <span class="field__label">E-Mail</span>
+                <input type="email" id="user-email" required autocomplete="off">
+            </label>
+            <label class="field">
+                <span class="field__label">Passwort</span>
+                <input type="password" id="user-password" required autocomplete="new-password">
+            </label>
+            <button type="submit" class="primary">+ Fahrer anlegen</button>
+        </form>
+
+        <div class="routes-bar">
+            <p id="users-count" class="routes-count">Fahrer werden geladen…</p>
             <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
-            <ul>
-                <li>Benutzer anlegen</li>
-                <li>E-Mail und Passwort speichern</li>
-                <li>Eintraege direkt wieder loeschen</li>
-            </ul>
-        </aside>
-        <section class="content">
-            <section id="view-users" class="card view">
-                <h2>Benutzerverwaltung</h2>
-                <form id="user-form" class="form-grid">
-                    <label>Username
-                        <input type="text" id="user-username" required>
-                    </label>
-                    <label>E-Mail
-                        <input type="email" id="user-email" required>
-                    </label>
-                    <label>Passwort
-                        <input type="text" id="user-password" required>
-                    </label>
-                    <button type="submit" class="primary">Benutzer speichern</button>
-                </form>
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Username</th>
-                            <th>E-Mail</th>
-                            <th>Aktion</th>
-                        </tr>
-                        </thead>
-                        <tbody id="users-table"></tbody>
-                    </table>
-                </div>
-            </section>
-        </section>
-    </div>
+        </div>
+
+        <div id="users-grid" class="users-grid"></div>
+    </section>
 </main>
 <script src="/app/app.js" defer></script>
 </body>

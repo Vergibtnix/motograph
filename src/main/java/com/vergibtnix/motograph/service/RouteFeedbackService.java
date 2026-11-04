@@ -18,7 +18,8 @@ public class RouteFeedbackService {
     public record RouteOverview(Long id, String name, double distanceKm, Double durationMin,
                                 String waypointsJson, String geometryJson,
                                 Double averageRating, long ratingCount,
-                                Integer myRating, boolean favorite) {}
+                                Integer myRating, boolean favorite,
+                                Double curviness, boolean mine, boolean shared) {}
 
     private final RouteRepository routeRepository;
     private final RouteRatingRepository ratingRepository;
@@ -89,6 +90,9 @@ public class RouteFeedbackService {
                 ratingRepository.averageFor(r.getId()),
                 ratingRepository.countByRouteId(r.getId()),
                 mine,
-                favoriteRepository.existsByRouteIdAndUserId(r.getId(), user.getId()));
+                favoriteRepository.existsByRouteIdAndUserId(r.getId(), user.getId()),
+                r.getCurviness(),
+                RouteShareService.mayManage(r, user),
+                r.getShareToken() != null);
     }
 }

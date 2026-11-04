@@ -1,5 +1,6 @@
 package com.vergibtnix.motograph.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
 import java.time.Instant;
@@ -25,6 +26,18 @@ public class Route {
     /** JSON: [[lng,lat],[lng,lat], ...] (berechnete Strecke, GeoJSON-Reihenfolge) */
     @Column(columnDefinition = "TEXT")
     private String geometryJson;
+
+    /** JSON: [[km, hoehe], ...] (Hoehenprofil entlang der Strecke) */
+    @Column(columnDefinition = "TEXT")
+    private String elevationProfileJson;
+
+    /** Grad Richtungsaenderung pro km (siehe GeoUtils.curviness), null bei alten/manuellen Routen */
+    private Double curviness;
+
+    /** Geheimer Teil des oeffentlichen Links (/app/share.html?t=...), null = nicht geteilt */
+    @JsonIgnore
+    @Column(unique = true, length = 32)
+    private String shareToken;
 
     private Instant createdAt = Instant.now();
 
@@ -53,6 +66,12 @@ public class Route {
     public void setWaypointsJson(String waypointsJson) { this.waypointsJson = waypointsJson; }
     public String getGeometryJson() { return geometryJson; }
     public void setGeometryJson(String geometryJson) { this.geometryJson = geometryJson; }
+    public String getElevationProfileJson() { return elevationProfileJson; }
+    public void setElevationProfileJson(String elevationProfileJson) { this.elevationProfileJson = elevationProfileJson; }
+    public Double getCurviness() { return curviness; }
+    public void setCurviness(Double curviness) { this.curviness = curviness; }
+    public String getShareToken() { return shareToken; }
+    public void setShareToken(String shareToken) { this.shareToken = shareToken; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public User getUser() { return user; }
