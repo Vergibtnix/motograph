@@ -29,7 +29,7 @@ public class SecurityConfig {
                                                    LogoutSuccessHandler keycloakLogout) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/app/styles.css", "/app/home.css", "/app/assets/**",
+                        .requestMatchers("/app/styles.css", "/app/home.css", "/app/mobile.css", "/app/assets/**",
                                 "/favicon.ico", "/error", "/register").permitAll()
                         // Geteilte Routen: Link funktioniert auch ohne Konto (Token im Link ist das Geheimnis)
                         .requestMatchers("/app/share.html", "/app/share.js", "/api/share/*").permitAll()

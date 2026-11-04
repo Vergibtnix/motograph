@@ -2353,6 +2353,11 @@ function wireMapControls() {
         const collapsed = byId("trip-card").classList.toggle("collapsed");
         event.currentTarget.setAttribute("aria-expanded", String(!collapsed));
     });
+    // Auf dem Handy startet "Unterwegs" eingeklappt, damit die Karte Platz hat
+    if (window.matchMedia(MOBILE_QUERY).matches && byId("trip-card")) {
+        byId("trip-card").classList.add("collapsed");
+        byId("trip-toggle")?.setAttribute("aria-expanded", "false");
+    }
     byId("trip-live")?.addEventListener("click", toggleLiveLocation);
     byId("offline-tiles-clear")?.addEventListener("click", clearOfflineTiles);
     renderOfflineTiles();
@@ -2463,6 +2468,7 @@ function renderInstallButton() {
     const actions = document.querySelector(".top-actions");
     if (!actions) return;
     let button = byId("pwa-install");
+    document.querySelector(".topbar")?.classList.toggle("can-install", Boolean(pwa.installPrompt));
     if (!pwa.installPrompt) {
         button?.remove();
         return;
@@ -2599,6 +2605,7 @@ async function loadCurrentUser() {
     });
 
     actions.replaceChildren(badge, form);
+    renderAccountToggle(me);
     renderInstallButton();
 }
 
@@ -3191,6 +3198,97 @@ function wireNavigation() {
             link.removeAttribute("aria-current");
         }
     });
+    renderBottomNav();
+}
+
+// ---------- Handy: Tab-Leiste unten, Konto-Menue, Bottom-Sheet ----------
+
+const MOBILE_QUERY = "(max-width: 760px)";
+
+const NAV_ICONS = {
+    dashboard: '<path d="M4 15a8 8 0 1 1 16 0"/><path d="M12 15l4-5"/><circle cx="12" cy="15" r="1.4"/><path d="M4 19h16"/>',
+    map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
+    routes: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/>',
+    rides: '<path d="M4 21V4"/><path d="M4 4h12l-2 4 2 4H4"/>',
+    users: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.2M18 14.5a5.5 5.5 0 0 1 3 5.5"/>'
+};
+
+// Live-Karte gehoert zu den Ausfahrten
+const NAV_PAGE_ALIAS = { live: "rides" };
+
+function renderBottomNav() {
+    const tabs = [...document.querySelectorAll(".topbar-tabs .topbar-tab")];
+    if (!tabs.length || document.querySelector(".bottom-nav")) return;
+
+    const activePage = NAV_PAGE_ALIAS[currentPage] || currentPage;
+    const nav = document.createElement("nav");
+    nav.className = "bottom-nav";
+    nav.setAttribute("aria-label", "Hauptnavigation");
+    tabs.forEach((tab) => {
+        const page = tab.dataset.page || "";
+        const item = document.createElement("a");
+        item.className = "bottom-nav__item";
+        item.href = tab.getAttribute("href");
+        item.innerHTML = `<span class="bottom-nav__icon" aria-hidden="true"><svg viewBox="0 0 24 24">${NAV_ICONS[page] || ""}</svg></span>`;
+        const label = document.createElement("span");
+        label.textContent = tab.textContent.trim();
+        item.appendChild(label);
+        if (page === activePage) {
+            item.classList.add("active");
+            item.setAttribute("aria-current", "page");
+        }
+        nav.appendChild(item);
+    });
+    document.body.appendChild(nav);
+}
+
+function renderAccountToggle(me) {
+    const topbar = document.querySelector(".topbar");
+    const actions = topbar?.querySelector(".top-actions");
+    if (!actions) return;
+
+    let toggle = topbar.querySelector(".account-toggle");
+    if (!toggle) {
+        toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "account-toggle";
+        toggle.setAttribute("aria-haspopup", "true");
+        toggle.setAttribute("aria-expanded", "false");
+        topbar.insertBefore(toggle, actions);
+
+        const setOpen = (open) => {
+            topbar.classList.toggle("account-open", open);
+            toggle.setAttribute("aria-expanded", String(open));
+        };
+        toggle.addEventListener("click", (event) => {
+            event.stopPropagation();
+            setOpen(!topbar.classList.contains("account-open"));
+        });
+        document.addEventListener("click", (event) => {
+            if (!topbar.classList.contains("account-open")) return;
+            if (event.target instanceof Node && actions.contains(event.target)) return;
+            setOpen(false);
+        });
+        document.addEventListener("keydown", (event) => {
+            if (event.key === "Escape") setOpen(false);
+        });
+    }
+    const name = me?.username || "?";
+    toggle.textContent = name.charAt(0);
+    toggle.title = `Konto: ${name}`;
+    toggle.setAttribute("aria-label", `Konto-Menü (${name})`);
+}
+
+// Kopfzeile des Karten-Panels ist mobil der Griff zum Auf-/Zuklappen
+function wireMapSheet() {
+    const head = document.querySelector(".map-panel__head");
+    const toggle = byId("map-panel-toggle");
+    if (!head || !toggle) return;
+    head.addEventListener("click", (event) => {
+        if (!window.matchMedia(MOBILE_QUERY).matches) return;
+        if (event.target instanceof Element && event.target.closest("button, a, input, select")) return;
+        toggle.click();
+    });
 }
 
 function wireUserForm() {
@@ -3342,6 +3440,7 @@ async function boot() {
     initScrollEffects();
     initHome();
     wireNavigation();
+    wireMapSheet();
     wireMapControls();
     wireUserForm();
     wireRouteForm();

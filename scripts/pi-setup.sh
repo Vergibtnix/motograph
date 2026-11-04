@@ -15,6 +15,7 @@ LOCAL_PORT="${LOCAL_PORT:-8090}"
 fail() { echo "FEHLER: $*" >&2; exit 1; }
 command -v docker >/dev/null || fail "docker nicht gefunden"
 command -v tailscale >/dev/null || fail "tailscale nicht gefunden"
+[ -f motograph.jar ] || fail "motograph.jar fehlt. Am PC zuerst .\\scripts\\deploy-pi.ps1 ausfuehren (oder JAR per scp hierher kopieren)."
 
 # ---------- 1. Tailscale-Adresse ----------
 PUBLIC_HOST="${PUBLIC_HOST:-$(tailscale status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))')}"

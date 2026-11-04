@@ -1,6 +1,7 @@
 # Motograph auf dem Raspberry Pi (24/7, neben anderen Docker-Projekten).
 # Einrichten: bash scripts/pi-setup.sh  (schreibt .env mit COMPOSE_FILE=docker-compose.pi.yml,
 # danach reicht "docker compose up -d --build").
+# Updates: am PC .\scripts\deploy-pi.ps1 (baut die JAR, kopiert sie als motograph.jar her, startet neu).
 #
 # Unterschiede zu docker-compose.yml:
 #  - HTTPS macht "tailscale serve" (echtes *.ts.net-Zertifikat, keine eigene CA, kein Zertifikat aufs Handy)
@@ -18,9 +19,10 @@ services:
 
   motograph-backend:
     container_name: motograph-backend
+    # Nimmt die am PC gebaute motograph.jar (siehe Dockerfile.pi, scripts/deploy-pi.ps1)
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.pi
     restart: unless-stopped
     <<: *logging
     environment:

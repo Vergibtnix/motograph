@@ -41,3 +41,6 @@ certs/
 
 ### Pi-Backups (docker-compose.pi.yml) ###
 backups/
+
+### Am PC gebaute JAR fuer den Pi (Dockerfile.pi) ###
+/motograph.jar

@@ -1,0 +1,11 @@
+# Raspberry Pi: kein Maven-Build auf dem Pi. Die JAR wird am PC gebaut und als motograph.jar
+# in diesen Ordner kopiert (scripts/deploy-pi.ps1 oder per Hand mit scp).
+FROM eclipse-temurin:21-jre
+
+WORKDIR /app
+
+COPY motograph.jar app.jar
+
+EXPOSE 8082
+
+ENTRYPOINT ["java", "-jar", "app.jar"]

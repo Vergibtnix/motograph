@@ -6,7 +6,7 @@
 //  - Kartenkacheln: angesehene Kacheln werden gespeichert und offline wiederverwendet.
 //    Gezieltes Vorab-Laden ganzer Gebiete verbietet die OSM-Tile-Policy, daher nur "was man gesehen hat".
 
-const VERSION = "2026-11-04-1";
+const VERSION = "2026-11-04-2";
 const SHELL_CACHE = `motograph-shell-${VERSION}`;
 const API_CACHE = "motograph-api";
 const TILE_CACHE = "motograph-tiles";
@@ -18,6 +18,7 @@ const CDN_HOSTS = ["unpkg.com"];
 const PRECACHE = [
     "/app/styles.css",
     "/app/home.css",
+    "/app/mobile.css",
     "/app/manifest.webmanifest",
     "/app/icons/icon-192.png",
     "/app/icons/favicon-32.png",
