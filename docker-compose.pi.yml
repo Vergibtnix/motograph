@@ -36,6 +36,8 @@ services:
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?in .env setzen}
       SPRING_JPA_SHOW_SQL: "false"
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_WEB: INFO
+      # Kontakt fuer die Push-Dienste (Google/Mozilla/Apple), z.B. mailto:du@example.org
+      MOTOGRAPH_PUSH_SUBJECT: ${MOTOGRAPH_PUSH_SUBJECT:-mailto:motograph@example.com}
       JAVA_TOOL_OPTIONS: "-Xmx512m"
       TZ: Europe/Berlin
     depends_on:

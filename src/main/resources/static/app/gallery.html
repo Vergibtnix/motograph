@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="theme-color" content="#111827">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
+    <meta name="description" content="Motorradtouren aus der Motograph-Community: nach Region, Länge und Kurvigkeit suchen, bewerten und als GPX laden.">
+    <title>Motograph – Routen-Galerie</title>
+    <link rel="stylesheet" href="/app/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <link rel="stylesheet" href="/app/mobile.css">
+</head>
+<body data-page="gallery" class="page-gallery">
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+            <h1>Motograph</h1>
+            <p class="subtitle">Routen-Galerie der Community</p>
+        </div>
+    </div>
+    <div class="top-actions">
+        <a class="nav-btn" id="gallery-app-link" href="/app/index.html">Anmelden</a>
+    </div>
+</header>
+
+<main class="app-stage gallery-stage">
+    <section class="stage-header">
+        <p class="stage-kicker">Galerie</p>
+        <h3>Touren entdecken, die andere Fahrer teilen.</h3>
+        <p>Nach Region, Länge und Kurven filtern &ndash; ansehen, als GPX ins Navi laden oder in Motograph übernehmen.</p>
+    </section>
+
+    <section class="routes-browser gallery-browser">
+        <form class="gallery-filters" id="gallery-filters" role="search">
+            <label class="field">
+                <span class="field__label">Suche</span>
+                <input type="search" id="gallery-q" placeholder="Name, Ort oder Fahrer" autocomplete="off" maxlength="100">
+            </label>
+
+            <div class="gallery-near">
+                <label class="field">
+                    <span class="field__label">Region</span>
+                    <input type="search" id="gallery-place" placeholder="Ort, z.B. Garmisch" autocomplete="off">
+                </label>
+                <label class="field gallery-radius">
+                    <span class="field__label">Umkreis</span>
+                    <select id="gallery-radius">
+                        <option value="25">25 km</option>
+                        <option value="50" selected>50 km</option>
+                        <option value="100">100 km</option>
+                        <option value="200">200 km</option>
+                    </select>
+                </label>
+                <button type="button" id="gallery-locate" class="gallery-locate" title="Um meinen Standort suchen" aria-label="Um meinen Standort suchen">📍</button>
+            </div>
+
+            <label class="field">
+                <span class="field__label">Länge</span>
+                <select id="gallery-length">
+                    <option value="">Alle Längen</option>
+                    <option value="0-100">bis 100 km</option>
+                    <option value="100-200">100–200 km</option>
+                    <option value="200-350">200–350 km</option>
+                    <option value="350-">über 350 km</option>
+                </select>
+            </label>
+
+            <label class="field">
+                <span class="field__label">Sortierung</span>
+                <select id="gallery-sort">
+                    <option value="rating">Beste Bewertung</option>
+                    <option value="newest">Neueste</option>
+                    <option value="curvy">Kurvigste</option>
+                    <option value="shortest">Kürzeste</option>
+                    <option value="longest">Längste</option>
+                    <option value="nearest">Nächste (mit Region)</option>
+                </select>
+            </label>
+
+            <div class="chip-group gallery-curvy" role="group" aria-label="Kurvigkeit">
+                <button type="button" class="chip active" data-curvy="">Alle</button>
+                <button type="button" class="chip" data-curvy="40">〰 leicht kurvig+</button>
+                <button type="button" class="chip" data-curvy="80">〰〰 kurvig+</button>
+                <button type="button" class="chip" data-curvy="150">〰〰〰 sehr kurvig</button>
+            </div>
+        </form>
+
+        <div class="routes-bar">
+            <p id="gallery-count" class="routes-count">Touren werden geladen…</p>
+            <p id="gallery-status" class="status" role="status" aria-live="polite"></p>
+        </div>
+
+        <div id="gallery-grid" class="routes-grid"></div>
+    </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<script src="/app/gallery.js" defer></script>
+</body>
+</html>
