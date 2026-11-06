@@ -19,7 +19,7 @@ public class RouteFeedbackService {
                                 String waypointsJson, String geometryJson,
                                 Double averageRating, long ratingCount,
                                 Integer myRating, boolean favorite,
-                                Double curviness, boolean mine, boolean shared) {}
+                                Double curviness, boolean mine, boolean shared, boolean published) {}
 
     private final RouteRepository routeRepository;
     private final RouteRatingRepository ratingRepository;
@@ -93,6 +93,7 @@ public class RouteFeedbackService {
                 favoriteRepository.existsByRouteIdAndUserId(r.getId(), user.getId()),
                 r.getCurviness(),
                 RouteShareService.mayManage(r, user),
-                r.getShareToken() != null);
+                r.getShareToken() != null,
+                r.isPublished());
     }
 }

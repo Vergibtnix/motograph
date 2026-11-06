@@ -48,6 +48,32 @@ Eine nachvollziehbare Tour-Historie aufbauen, die spaeter auch fuer Teamfahrten 
   "abseits der Route" (> 1 km) und "Signal weg" (90 s keine Position). Positionen bleiben nur im Speicher.
   Zum Testen am PC: `live.html?ride=<id>&sim` faehrt die Route ab; mit zweitem Konto in einem anderen Browser
   sieht man die Gruppe
+  - Sammelpunkt: der Tourguide (wer die Ausfahrt angelegt hat) setzt mit "Wir warten hier" oder "Punkt waehlen"
+    einen Pin; alle sehen ihn mit ihrer Ankunftszeit (entlang der Route, sonst Luftlinie x 1,3; im Stand mit
+    50 km/h gerechnet). Ist jemand abgehaengt, schlaegt die Karte den naechsten sicheren Halt vor
+    (Tankstelle, Raststaette, Rastplatz 1-25 km vor der Spitze, ohne Route im Umkreis von 8 km), den der
+    Tourguide mit einem Tipp als Sammelpunkt uebernimmt
+- Andere Fahrer auf der Karte (wie bei Waze): beim ersten Oeffnen der Karte fragt ein Pop-up, ob man sichtbar sein
+  will und fuer wen ("Alle Fahrer" oder "Nur ausgewaehlte"). Die Entscheidung speichert der Server pro Konto
+  (Tabelle `map_presence_settings`), aendern geht jederzeit ueber den 👁-Knopf oben auf der Karte. Der Standort
+  selbst wird nur im Speicher gehalten, solange die Karte offen ist, und verfaellt nach 5 Minuten (beim Schliessen
+  sofort). Gegenseitig: wer unsichtbar ist, sieht auch niemanden
+- GPX: auf der Karte "📂 GPX laden" (Kurviger, Calimoto, Garmin, TomTom ...; Track oder Route, Hoehen aus der
+  Datei oder dem Hoehenmodell) und "⬇ GPX" (Track + Wegpunkte, GPX 1.1, z.B. fuer TomTom MyDrive oder Garmin).
+  Auf der Routen-Seite: "GPX importieren" speichert direkt, ⬇ auf jeder Kachel laedt die Route herunter.
+  Geteilte Routen gibt es unter `/api/share/<token>/gpx` auch ohne Konto
+- Routen-Galerie (`/app/gallery.html`, ohne Konto): im Teilen-Dialog "In der oeffentlichen Galerie zeigen"
+  anhaken. Suche nach Text, Region (Ort + Umkreis oder eigener Standort), Laenge und Kurvigkeit, sortiert nach
+  Bewertung (wenige Bewertungen werden Richtung 3 Sterne gezogen), Neuheit, Kurven, Laenge oder Naehe.
+  Angemeldete Fahrer koennen dort bewerten. "Freigabe beenden" nimmt die Route auch aus der Galerie
+- Ausfahrten-Chat: 💬 an jeder Ausfahrt; neue Nachrichten gehen per Push an alle, die (vielleicht) mitfahren
+- Kalender: 📅 laedt die Ausfahrt als `.ics` (Google, Apple, Outlook) mit Erinnerung eine Stunde vorher;
+  Dauer = Fahrzeit der Route + 30 % Pausen, ohne Route 4 h
+- Push-Erinnerungen ("🔔 Erinnerungen aktivieren" auf der Ausfahrten-Seite): am Vortag und eine Stunde vor dem
+  Start. Braucht HTTPS (bzw. localhost); auf dem iPhone nur in der installierten App (Zum Home-Bildschirm).
+  Die VAPID-Schluessel erzeugt der Server beim ersten Start und legt sie in der Tabelle `app_settings` ab;
+  Kontaktadresse fuer die Push-Dienste ueber `MOTOGRAPH_PUSH_SUBJECT` (z.B. `mailto:du@example.org`).
+  Beim Abmelden wird das Push-Abo des Geraets entfernt
 - Routen erfassen (Name, Distanz, Hoehenmeter)
 - Routen als Favoriten merken
 - Dashboard mit Kennzahlen

@@ -17,6 +17,8 @@ public interface RideRepository extends JpaRepository<Ride, Long> {
 
     List<Ride> findByOrganizerId(Long organizerId);
 
+    List<Ride> findByStartsAtBetween(Instant from, Instant to);
+
     @Modifying
     @Query("update Ride r set r.route = null where r.route.id = :routeId")
     void detachRoute(@Param("routeId") Long routeId);

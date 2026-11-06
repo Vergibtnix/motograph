@@ -39,6 +39,10 @@ public class Route {
     @Column(unique = true, length = 32)
     private String shareToken;
 
+    /** In der oeffentlichen Galerie gelistet (nur zusammen mit shareToken); null bei alten Routen = nein */
+    @JsonIgnore
+    private Boolean published;
+
     private Instant createdAt = Instant.now();
 
     @ManyToOne
@@ -72,6 +76,8 @@ public class Route {
     public void setCurviness(Double curviness) { this.curviness = curviness; }
     public String getShareToken() { return shareToken; }
     public void setShareToken(String shareToken) { this.shareToken = shareToken; }
+    public boolean isPublished() { return Boolean.TRUE.equals(published) && shareToken != null; }
+    public void setPublished(boolean published) { this.published = published; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
     public User getUser() { return user; }

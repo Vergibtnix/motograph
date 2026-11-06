@@ -43,12 +43,28 @@ public class RouteShareService {
         return route.getShareToken();
     }
 
-    /** Alter Link funktioniert danach nicht mehr. */
+    /** Alter Link funktioniert danach nicht mehr, die Route verschwindet auch aus der Galerie. */
     @Transactional
     public void unshare(Long routeId) {
         Route route = manageableRoute(routeId);
         route.setShareToken(null);
+        route.setPublished(false);
         routeRepository.save(route);
+    }
+
+    /** In der Galerie zeigen bzw. herausnehmen. Veroeffentlichen teilt die Route automatisch (Galerie verlinkt den Link). */
+    @Transactional
+    public Route setPublished(Long routeId, boolean published) {
+        Route route = manageableRoute(routeId);
+        if (published && route.getShareToken() == null) {
+            route.setShareToken(newToken());
+        }
+        route.setPublished(published);
+        return routeRepository.save(route);
+    }
+
+    public boolean isPublished(Long routeId) {
+        return routeRepository.findById(routeId).map(Route::isPublished).orElse(false);
     }
 
     public Optional<Route> findShared(String token) {

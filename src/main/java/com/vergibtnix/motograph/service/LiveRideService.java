@@ -48,10 +48,24 @@ public class LiveRideService {
      */
     public record RiderView(Long userId, String username, Double lat, Double lng, Double speedKmh, Double heading,
                             Double accuracy, long updatedAt, boolean online,
-                            Double km, Double offKm, Double gapKm, String status) {}
+                            Double km, Double offKm, Double gapKm, String status,
+                            Double rallyKm, Double etaMin) {}
+
+    /** Sammelpunkt, den der Tourguide gesetzt hat. km = Streckenkilometer, wenn er auf der Route liegt */
+    public record RallyView(double lat, double lng, String label, String setBy, long setAt, Double km) {}
+
+    /**
+     * Vorschlag fuer einen sicheren Halt vor der Gruppe (Tankstelle, Raststaette, Rastplatz), solange jemand
+     * abgehaengt ist. aheadKm = Strecke von der Spitze (bzw. vom Gruppenmittelpunkt) bis dahin.
+     */
+    public record SuggestionView(String type, String name, double lat, double lng, Double km, double aheadKm) {}
 
     public record Snapshot(String type, long serverTime, Long rideId, boolean hasRoute, double routeKm,
+                           Long organizerId, RallyView rally, SuggestionView suggestion,
                            List<RiderView> riders) {}
+
+    /** Sammelpunkt-Zustand (Zugriff nur synchronisiert ueber die Gruppe) */
+    record Rally(double lat, double lng, String label, String setBy, long setAt, Double km, Double offKm) {}
 
     /** Veraenderlicher Zustand eines Fahrers (Zugriff nur synchronisiert ueber die Gruppe) */
     static final class Rider {
@@ -75,14 +89,24 @@ public class LiveRideService {
 
     private static final class Group {
         final Long rideId;
+        final Long organizerId;
         List<List<Double>> line;
         double[] lineKm;
         final Map<Long, Rider> riders = new LinkedHashMap<>();
         final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
         long lastActivity = System.currentTimeMillis();
+        Rally rally;
+        /** Sichere Halte entlang der Route (Overpass, einmal pro Route geladen); null = noch nicht geladen */
+        List<PoiService.Poi> routePois;
+        boolean routePoisLoading;
+        long routePoisLoadedAt;
+        /** Ohne Route: Halte rund um den Gruppenmittelpunkt, pro Kartenkachel (0,1 Grad) */
+        final Map<String, List<PoiService.Poi>> areaPois = new HashMap<>();
+        final Set<String> areaPoisLoading = new HashSet<>();
 
-        Group(Long rideId, List<List<Double>> line) {
+        Group(Long rideId, Long organizerId, List<List<Double>> line) {
             this.rideId = rideId;
+            this.organizerId = organizerId;
             this.line = line;
             this.lineKm = GeoUtils.cumulativeKm(line);
         }
@@ -92,14 +116,32 @@ public class LiveRideService {
         }
     }
 
+    /** Sammelpunkt-Name: so lang darf er sein */
+    static final int MAX_RALLY_LABEL = 80;
+    /** Ohne bekannte Geschwindigkeit (oder im Stand) wird mit diesem Tempo gerechnet */
+    static final double ASSUMED_SPEED_KMH = 50;
+    /** Luftlinie -> Strasse: grober Umwegfaktor, wenn der Sammelpunkt nicht auf der Route liegt */
+    static final double DETOUR_FACTOR = 1.3;
+    /** Vorschlag frühestens so weit vor der Spitze (man muss ja noch sicher hinkommen) ... */
+    static final double SUGGEST_MIN_AHEAD_KM = 1.0;
+    /** ... und hoechstens so weit */
+    static final double SUGGEST_MAX_AHEAD_KM = 25.0;
+    /** Ohne Route: Halte in diesem Umkreis um die Gruppe */
+    static final double SUGGEST_AREA_KM = 8.0;
+    private static final Set<String> SAFE_STOPS = Set.of("fuel", "services", "rest_area");
+    private static final long POI_RETRY_MS = 3 * 60_000;
+
     private final Map<Long, Group> groups = new ConcurrentHashMap<>();
     private final RideRepository rideRepository;
     private final RideParticipantRepository participantRepository;
+    private final PoiService poiService;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final java.util.concurrent.ExecutorService poiLoader = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
 
-    public LiveRideService(RideRepository rideRepository, RideParticipantRepository participantRepository) {
+    public LiveRideService(RideRepository rideRepository, RideParticipantRepository participantRepository, PoiService poiService) {
         this.rideRepository = rideRepository;
         this.participantRepository = participantRepository;
+        this.poiService = poiService;
     }
 
     /** Mitmachen darf, wer die Ausfahrt angelegt oder zu-/vielleicht zugesagt hat. */
@@ -121,7 +163,7 @@ public class LiveRideService {
     }
 
     public void join(Long rideId, WebSocketSession session, Long userId, String username) {
-        Group group = groups.computeIfAbsent(rideId, id -> new Group(id, loadLine(id)));
+        Group group = groups.computeIfAbsent(rideId, id -> new Group(id, loadOrganizer(id), loadLine(id)));
         group.sessions.add(session);
         synchronized (group) {
             group.riders.computeIfAbsent(userId, id -> new Rider(id, username)).connections++;
@@ -165,6 +207,45 @@ public class LiveRideService {
         broadcast(group);
     }
 
+    /**
+     * Sammelpunkt setzen ("Wir warten hier"). Nur der Tourguide (wer die Ausfahrt angelegt hat) darf das.
+     *
+     * @return false, wenn der Fahrer das nicht darf oder die Position ungueltig ist
+     */
+    public boolean setRally(Long rideId, Long userId, double lat, double lng, String label) {
+        if (!Double.isFinite(lat) || !Double.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return false;
+        Group group = groups.get(rideId);
+        if (group == null || !Objects.equals(group.organizerId, userId)) return false;
+
+        String clean = label == null ? "" : label.strip().replaceAll("\\s+", " ");
+        if (clean.length() > MAX_RALLY_LABEL) clean = clean.substring(0, MAX_RALLY_LABEL);
+        synchronized (group) {
+            Rider setter = group.riders.get(userId);
+            Double km = null;
+            Double offKm = null;
+            if (group.hasRoute()) {
+                double[] progress = progressOnRoute(group.line, group.lineKm, lat, lng, null);
+                km = progress[0];
+                offKm = progress[1];
+            }
+            group.rally = new Rally(lat, lng, clean.isEmpty() ? "Sammelpunkt" : clean,
+                    setter != null ? setter.username : null, System.currentTimeMillis(), km, offKm);
+            group.lastActivity = System.currentTimeMillis();
+        }
+        broadcast(group);
+        return true;
+    }
+
+    public boolean clearRally(Long rideId, Long userId) {
+        Group group = groups.get(rideId);
+        if (group == null || !Objects.equals(group.organizerId, userId)) return false;
+        synchronized (group) {
+            group.rally = null;
+        }
+        broadcast(group);
+        return true;
+    }
+
     /** Route der Ausfahrt wurde geaendert: neue Strecke verwenden, Fortschritt neu bestimmen. */
     public void routeChanged(Long rideId) {
         Group group = groups.get(rideId);
@@ -173,6 +254,14 @@ public class LiveRideService {
         synchronized (group) {
             group.line = line;
             group.lineKm = GeoUtils.cumulativeKm(line);
+            group.routePois = null;
+            group.routePoisLoading = false;
+            if (group.rally != null) {
+                Rally r = group.rally;
+                double[] progress = group.hasRoute() ? progressOnRoute(group.line, group.lineKm, r.lat(), r.lng(), null) : null;
+                group.rally = new Rally(r.lat(), r.lng(), r.label(), r.setBy(), r.setAt(),
+                        progress == null ? null : progress[0], progress == null ? null : progress[1]);
+            }
             for (Rider rider : group.riders.values()) {
                 rider.km = null;
                 rider.offKm = null;
@@ -210,9 +299,16 @@ public class LiveRideService {
     private void broadcast(Group group) {
         String json;
         synchronized (group) {
-            Snapshot snapshot = new Snapshot("riders", System.currentTimeMillis(), group.rideId, group.hasRoute(),
+            long now = System.currentTimeMillis();
+            List<RiderView> riders = evaluate(group.riders.values(), group.hasRoute(), now, group.rally);
+            Rally r = group.rally;
+            RallyView rally = r == null ? null : new RallyView(r.lat(), r.lng(), r.label(), r.setBy(), r.setAt(),
+                    r.offKm() != null && r.offKm() <= OFF_ROUTE_KM ? r.km() : null);
+            SuggestionView suggestion = r == null && riders.stream().anyMatch(v -> "dropped".equals(v.status()))
+                    ? suggestStop(group, riders) : null;
+            Snapshot snapshot = new Snapshot("riders", now, group.rideId, group.hasRoute(),
                     group.hasRoute() ? group.lineKm[group.lineKm.length - 1] : 0,
-                    evaluate(group.riders.values(), group.hasRoute(), System.currentTimeMillis()));
+                    group.organizerId, rally, suggestion, riders);
             try {
                 json = mapper.writeValueAsString(snapshot);
             } catch (IOException e) {
@@ -238,6 +334,10 @@ public class LiveRideService {
 
     /** Auswertung, wer vorne, dabei oder abgehaengt ist (ohne Seiteneffekte, daher gut testbar). */
     static List<RiderView> evaluate(Collection<Rider> riders, boolean hasRoute, long now) {
+        return evaluate(riders, hasRoute, now, null);
+    }
+
+    static List<RiderView> evaluate(Collection<Rider> riders, boolean hasRoute, long now, Rally rally) {
         List<Rider> active = riders.stream()
                 .filter(r -> r.lat != null && r.connections > 0 && now - r.updatedAt <= STALE_MS)
                 .toList();
@@ -278,10 +378,148 @@ public class LiveRideService {
                 status = "ok";
             }
 
+            Double rallyKm = null;
+            Double eta = null;
+            if (rally != null && r.lat != null && !"offline".equals(status)) {
+                rallyKm = distanceToRally(r, rally, hasRoute);
+                eta = etaMinutes(rallyKm, r.speedKmh);
+            }
+
             views.add(new RiderView(r.userId, r.username, r.lat, r.lng, r.speedKmh, r.heading, r.accuracy,
-                    r.updatedAt, r.connections > 0, r.km, r.offKm, gap, status));
+                    r.updatedAt, r.connections > 0, r.km, r.offKm, gap, status, rallyKm, eta));
         }
         return views;
+    }
+
+    /**
+     * Strecke bis zum Sammelpunkt: entlang der Route, wenn Fahrer und Punkt auf ihr liegen und der Punkt
+     * voraus ist, sonst Luftlinie mal Umwegfaktor.
+     */
+    static double distanceToRally(Rider r, Rally rally, boolean hasRoute) {
+        double straight = GeoUtils.distanceKm(r.lat, r.lng, rally.lat(), rally.lng());
+        if (hasRoute && rally.km() != null && rally.offKm() != null && rally.offKm() <= OFF_ROUTE_KM
+                && r.km != null && r.offKm != null && r.offKm <= OFF_ROUTE_KM && rally.km() >= r.km - 0.2) {
+            return Math.max(straight, rally.km() - r.km);
+        }
+        return straight < 0.2 ? straight : straight * DETOUR_FACTOR;
+    }
+
+    /** Minuten bis zum Sammelpunkt; unter 150 m gilt man als angekommen (0) */
+    static double etaMinutes(double distanceKm, Double speedKmh) {
+        if (distanceKm < 0.15) return 0;
+        double speed = speedKmh != null && speedKmh >= 25 ? speedKmh : ASSUMED_SPEED_KMH;
+        return Math.max(1, Math.round(distanceKm / speed * 60));
+    }
+
+    // ---------- Vorschlag "sicherer Halt" ----------
+
+    /**
+     * Naechster sicherer Halt vor der Spitze, an dem die Gruppe auf Abgehaengte warten kann.
+     * Die Halte werden bei Bedarf im Hintergrund geladen; bis dahin gibt es keinen Vorschlag (null).
+     * Muss innerhalb synchronized(group) aufgerufen werden.
+     */
+    private SuggestionView suggestStop(Group group, List<RiderView> riders) {
+        List<RiderView> placed = riders.stream()
+                .filter(v -> v.lat() != null && List.of("lead", "ok", "dropped").contains(v.status())).toList();
+        if (placed.isEmpty()) return null;
+
+        if (group.hasRoute()) {
+            Double leaderKm = placed.stream().filter(v -> !"dropped".equals(v.status()) && v.km() != null)
+                    .map(RiderView::km).max(Double::compare).orElse(null);
+            if (leaderKm == null) return null;
+            // Overpass war nicht erreichbar (leere Liste): nach ein paar Minuten nochmal versuchen
+            if (group.routePois != null && group.routePois.isEmpty()
+                    && System.currentTimeMillis() - group.routePoisLoadedAt > POI_RETRY_MS) {
+                group.routePois = null;
+            }
+            if (group.routePois == null) {
+                loadRoutePois(group);
+                return null;
+            }
+            return pickAhead(group.routePois, leaderKm);
+        }
+
+        double[] center = {
+                median(placed.stream().mapToDouble(RiderView::lat).sorted().toArray()),
+                median(placed.stream().mapToDouble(RiderView::lng).sorted().toArray())};
+        // Raster von 0,1 Grad (~11 km), damit nicht jede kleine Bewegung eine neue Overpass-Abfrage ausloest
+        double[] cellCenter = {Math.round(center[0] * 10) / 10.0, Math.round(center[1] * 10) / 10.0};
+        String cell = String.format(Locale.ROOT, "%.1f,%.1f", cellCenter[0], cellCenter[1]);
+        List<PoiService.Poi> pois = group.areaPois.get(cell);
+        if (pois == null) {
+            loadAreaPois(group, cell, cellCenter);
+            return null;
+        }
+        return pickNearest(pois, center[0], center[1]);
+    }
+
+    /** Erster sicherer Halt mindestens 1 km vor der Spitze (hoechstens 25 km), aufsteigend nach km sortiert */
+    static SuggestionView pickAhead(List<PoiService.Poi> pois, double leaderKm) {
+        return pois.stream()
+                .filter(p -> SAFE_STOPS.contains(p.type()) && p.km() != null)
+                .filter(p -> p.km() >= leaderKm + SUGGEST_MIN_AHEAD_KM && p.km() <= leaderKm + SUGGEST_MAX_AHEAD_KM)
+                .min(Comparator.comparingDouble(PoiService.Poi::km))
+                .map(p -> new SuggestionView(p.type(), p.name(), p.lat(), p.lng(), p.km(),
+                        Math.round((p.km() - leaderKm) * 10) / 10.0))
+                .orElse(null);
+    }
+
+    static SuggestionView pickNearest(List<PoiService.Poi> pois, double lat, double lng) {
+        return pois.stream()
+                .filter(p -> SAFE_STOPS.contains(p.type()))
+                .map(p -> Map.entry(p, GeoUtils.distanceKm(lat, lng, p.lat(), p.lng())))
+                .filter(e -> e.getValue() <= SUGGEST_AREA_KM)
+                .min(Map.Entry.comparingByValue())
+                .map(e -> new SuggestionView(e.getKey().type(), e.getKey().name(), e.getKey().lat(), e.getKey().lng(),
+                        null, Math.round(e.getValue() * 10) / 10.0))
+                .orElse(null);
+    }
+
+    private void loadRoutePois(Group group) {
+        if (group.routePoisLoading) return;
+        group.routePoisLoading = true;
+        List<List<Double>> line = group.line;
+        poiLoader.submit(() -> {
+            List<PoiService.Poi> pois = null;
+            try {
+                PoiService.PoiResult result = poiService.alongRoute(line);
+                if (result.available()) pois = result.pois();
+            } catch (Exception e) {
+                log.info("Halte entlang der Route nicht ladbar: {}", e.getMessage());
+            }
+            synchronized (group) {
+                group.routePoisLoading = false;
+                // Route inzwischen geaendert? Dann gilt das Ergebnis nicht mehr
+                if (group.line != line) return;
+                // Nicht erreichbar: leere Liste, damit nicht bei jeder Position erneut gefragt wird
+                group.routePois = pois != null ? pois : List.of();
+                group.routePoisLoadedAt = System.currentTimeMillis();
+            }
+            broadcast(group);
+        });
+    }
+
+    private void loadAreaPois(Group group, String cell, double[] center) {
+        if (!group.areaPoisLoading.add(cell)) return;
+        // Zellmitte +- (Umkreis + halbe Zelle), damit jeder Punkt der Zelle seinen ganzen Umkreis abgedeckt hat
+        double reachKm = SUGGEST_AREA_KM + 6;
+        double dLat = reachKm / 111.0;
+        double dLng = reachKm / (111.0 * Math.cos(Math.toRadians(center[0])));
+        poiLoader.submit(() -> {
+            List<PoiService.Poi> pois = List.of();
+            try {
+                PoiService.PoiResult result = poiService.inArea(center[0] - dLat, center[1] - dLng, center[0] + dLat, center[1] + dLng);
+                if (result.available()) pois = result.pois();
+            } catch (Exception e) {
+                log.info("Halte in der Umgebung nicht ladbar: {}", e.getMessage());
+            }
+            synchronized (group) {
+                group.areaPoisLoading.remove(cell);
+                if (group.areaPois.size() > 50) group.areaPois.clear();
+                group.areaPois.put(cell, pois);
+            }
+            broadcast(group);
+        });
     }
 
     /**
@@ -321,6 +559,10 @@ public class LiveRideService {
     private static double median(double[] sorted) {
         int mid = sorted.length / 2;
         return sorted.length % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    }
+
+    private Long loadOrganizer(Long rideId) {
+        return rideRepository.findById(rideId).map(r -> r.getOrganizer().getId()).orElse(null);
     }
 
     private List<List<Double>> loadLine(Long rideId) {

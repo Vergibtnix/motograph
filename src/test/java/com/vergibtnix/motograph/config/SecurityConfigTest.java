@@ -1,6 +1,9 @@
 package com.vergibtnix.motograph.config;
 
 import com.vergibtnix.motograph.controller.AuthController;
+import com.vergibtnix.motograph.controller.GalleryController;
+import com.vergibtnix.motograph.controller.GpxController;
+import com.vergibtnix.motograph.controller.PushController;
 import com.vergibtnix.motograph.controller.RideController;
 import com.vergibtnix.motograph.controller.RouteController;
 import com.vergibtnix.motograph.controller.ShareController;
@@ -32,7 +35,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Prueft die Zugriffsregeln aus SecurityConfig mit der echten Keycloak-Registrierung aus application.properties
  * (ohne laufenden Keycloak: es werden nur Weiterleitungen geprueft).
  */
-@WebMvcTest(controllers = {RouteController.class, ShareController.class, RideController.class, AuthController.class})
+@WebMvcTest(controllers = {RouteController.class, ShareController.class, RideController.class, AuthController.class,
+        GalleryController.class, GpxController.class, PushController.class})
 @Import(SecurityConfig.class)
 class SecurityConfigTest {
 
@@ -44,6 +48,11 @@ class SecurityConfigTest {
     @MockitoBean RouteFeedbackService feedbackService;
     @MockitoBean RouteShareService shareService;
     @MockitoBean RideService rideService;
+    @MockitoBean RideCommentService commentService;
+    @MockitoBean RideCalendarService calendarService;
+    @MockitoBean GalleryService galleryService;
+    @MockitoBean GpxService gpxService;
+    @MockitoBean PushService pushService;
     @MockitoBean CurrentUserService currentUserService;
 
     // ---------- Nicht angemeldet ----------
@@ -97,6 +106,7 @@ class SecurityConfigTest {
     @Test
     void publicFilesAreReachableWithoutLogin() throws Exception {
         for (String path : List.of("/app/styles.css", "/app/share.html", "/app/share.js",
+                "/app/gallery.html", "/app/gallery.js",
                 "/app/manifest.webmanifest", "/app/sw.js", "/app/icons/icon-192.png")) {
             mvc.perform(get(path)).andExpect(status().isOk());
         }
@@ -124,6 +134,35 @@ class SecurityConfigTest {
 
         mvc.perform(get("/api/share/nope"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void galleryAndSharedGpxArePublic() throws Exception {
+        when(galleryService.search(org.mockito.ArgumentMatchers.any())).thenReturn(List.of());
+        mvc.perform(get("/api/gallery").param("q", "tegernsee")).andExpect(status().isOk());
+
+        Route route = new Route("Runde", 10, 0, null);
+        when(shareService.findShared("abc123")).thenReturn(Optional.of(route));
+        when(gpxService.export(route)).thenReturn("<gpx/>");
+        mvc.perform(get("/api/share/abc123/gpx"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", containsString("Runde.gpx")));
+    }
+
+    @Test
+    void ownGpxExportCommentsCalendarAndPushNeedLogin() throws Exception {
+        for (String path : List.of("/api/routes/1/gpx", "/api/rides/1/comments", "/api/rides/1/calendar.ics", "/api/push",
+                "/api/presence", "/api/presence/settings", "/api/presence/people")) {
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        }
+        verifyNoInteractions(gpxService, commentService, calendarService, pushService);
+    }
+
+    @Test
+    void publishingNeedsLogin() throws Exception {
+        mvc.perform(put("/api/routes/1/publish").contentType(MediaType.APPLICATION_JSON).content("{\"published\":true}"))
+                .andExpect(status().is4xxClientError());
+        verifyNoInteractions(shareService);
     }
 
     @Test

@@ -58,7 +58,10 @@
                 <button type="button" class="chip active" data-rides-filter="upcoming">Kommende</button>
                 <button type="button" class="chip" data-rides-filter="past">Vergangene</button>
             </div>
-            <button type="button" class="primary" id="ride-new">+ Neue Ausfahrt</button>
+            <div class="rides-toolbar__actions">
+                <button type="button" class="chip rides-push" id="rides-push" aria-pressed="false" hidden>🔕 Erinnerungen aktivieren</button>
+                <button type="button" class="primary" id="ride-new">+ Neue Ausfahrt</button>
+            </div>
         </div>
 
         <form id="ride-form" class="ride-form card" hidden>

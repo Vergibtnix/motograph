@@ -13,7 +13,9 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 public class ShareController {
 
     /** qrSvg = QR-Code des Links als SVG-Markup */
-    public record ShareLink(String token, String url, String qrSvg) {}
+    public record ShareLink(String token, String url, String qrSvg, boolean published) {}
+
+    public record PublishRequest(boolean published) {}
 
     /** Oeffentliche Sicht auf eine geteilte Route (ohne E-Mail o.ae. des Erstellers) */
     public record SharedRoute(String name, double distanceKm, Double durationMin, double elevationGain, Double curviness,
@@ -28,10 +30,24 @@ public class ShareController {
     @PostMapping("/api/routes/{id}/share")
     public ResponseEntity<ShareLink> share(@PathVariable Long id, HttpServletRequest request) {
         String token = shareService.share(id);
+        return ResponseEntity.ok(link(token, shareService.isPublished(id), request));
+    }
+
+    /** Galerie an/aus; veroeffentlichen teilt die Route bei Bedarf gleich mit */
+    @PutMapping("/api/routes/{id}/publish")
+    public ResponseEntity<ShareLink> publish(@PathVariable Long id, @RequestBody PublishRequest body, HttpServletRequest request) {
+        Route route = shareService.setPublished(id, body.published());
+        if (route.getShareToken() == null) {
+            return ResponseEntity.ok(new ShareLink(null, null, null, false));
+        }
+        return ResponseEntity.ok(link(route.getShareToken(), route.isPublished(), request));
+    }
+
+    private static ShareLink link(String token, boolean published, HttpServletRequest request) {
         // Host aus der Anfrage, damit der Link auch ueber die PC-IP vom Handy aus passt
         String url = ServletUriComponentsBuilder.fromContextPath(request)
                 .path("/app/share.html").queryParam("t", token).build().toUriString();
-        return ResponseEntity.ok(new ShareLink(token, url, QrCode.svg(url)));
+        return new ShareLink(token, url, QrCode.svg(url), published);
     }
 
     @DeleteMapping("/api/routes/{id}/share")

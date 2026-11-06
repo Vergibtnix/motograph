@@ -8,8 +8,15 @@ const rides = {
     routes: [],
     editingId: null,
     meeting: null, // { label, lat, lng } aus der Adresssuche
-    weather: new Map() // rideId -> Wetter am Treffpunkt zur Startzeit
+    weather: new Map(), // rideId -> Wetter am Treffpunkt zur Startzeit
+    openChats: new Set(), // rideIds mit aufgeklapptem Chat
+    comments: new Map(),  // rideId -> Kommentare
+    drafts: new Map(),    // rideId -> angefangener Text (bleibt beim Neuzeichnen erhalten)
+    chatTimer: null,
+    focusRide: null       // aus ?ride=ID: diese Ausfahrt hervorheben
 };
+
+const CHAT_POLL_MS = 20000;
 
 const RSVP_TEXT = { YES: "Bin dabei", MAYBE: "Vielleicht", NO: "Kann nicht" };
 
@@ -103,11 +110,25 @@ function renderRides() {
         const box = list.querySelector(`[data-ride-map="${ride.id}"]`);
         if (box && ride.route) drawCardMap(box, ride.route);
     });
+    focusRideOnce();
+}
+
+/** ?ride=ID (z.B. aus einer Push-Meldung): Ausfahrt anspringen, bei #comments den Chat oeffnen */
+function focusRideOnce() {
+    const id = rides.focusRide;
+    if (!id) return;
+    const card = document.querySelector(`[data-ride-card="${id}"]`);
+    if (!card) return;
+    rides.focusRide = null;
+    card.classList.add("focus");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (window.location.hash === "#comments" && !rides.openChats.has(id)) toggleChat(id);
 }
 
 function rideCard(ride) {
     const date = new Date(ride.startsAt);
     const card = el("article", `ride-card${ride.mine ? " mine" : ""}${rides.past ? " past" : ""}`);
+    card.dataset.rideCard = String(ride.id);
 
     const dateBox = el("div", "ride-card__date");
     dateBox.append(
@@ -198,6 +219,22 @@ function rideCard(ride) {
         if (ride.liveCount) live.classList.add("on");
         actions.appendChild(live);
     }
+    const chatOpen = rides.openChats.has(ride.id);
+    const chat = el("button", `ride-card__chat${chatOpen ? " active" : ""}`,
+        ride.commentCount ? `💬 Chat (${ride.commentCount})` : "💬 Chat");
+    chat.type = "button";
+    chat.dataset.chatRide = String(ride.id);
+    chat.setAttribute("aria-expanded", String(chatOpen));
+    actions.appendChild(chat);
+
+    if (!rides.past) {
+        const calendar = el("a", "nav-btn ride-card__calendar", "📅 Kalender");
+        calendar.href = `/api/rides/${ride.id}/calendar.ics`;
+        calendar.setAttribute("download", `ausfahrt-${ride.id}.ics`);
+        calendar.title = "Termin in Google-, Apple- oder Outlook-Kalender übernehmen (.ics)";
+        actions.appendChild(calendar);
+    }
+
     if (ride.mine) {
         const edit = el("button", "ride-card__edit", "Bearbeiten");
         edit.type = "button";
@@ -208,6 +245,7 @@ function rideCard(ride) {
         actions.append(edit, remove);
     }
     main.appendChild(actions);
+    if (chatOpen) main.appendChild(chatPanel(ride));
 
     card.append(dateBox, main);
     if (ride.route) {
@@ -218,6 +256,245 @@ function rideCard(ride) {
         card.appendChild(mapBox);
     }
     return card;
+}
+
+// ---------- Chat / Kommentare ----------
+
+function formatChatTime(ms) {
+    const date = new Date(ms);
+    const today = new Date();
+    const sameDay = date.toDateString() === today.toDateString();
+    return sameDay
+        ? date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+        : date.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function chatPanel(ride) {
+    const panel = el("section", "ride-chat");
+    panel.setAttribute("aria-label", `Chat zu ${ride.title}`);
+    const list = el("ol", "ride-chat__list");
+    const comments = rides.comments.get(ride.id);
+
+    if (!comments) {
+        list.appendChild(el("li", "ride-chat__empty", "Wird geladen…"));
+    } else if (!comments.length) {
+        list.appendChild(el("li", "ride-chat__empty", "Noch keine Nachrichten. Frag nach Tempo, Tankstopps oder wer wen abholt."));
+    } else {
+        comments.forEach((c) => {
+            const item = el("li", `ride-chat__msg${c.mine ? " mine" : ""}`);
+            const head = el("div", "ride-chat__head");
+            const name = el("strong", null, c.mine ? "Du" : c.username);
+            name.style.setProperty("--hue", avatarHue(c.username || "?"));
+            head.append(name, el("time", null, formatChatTime(c.createdAt)));
+            if (c.mayDelete) {
+                const remove = el("button", "ride-chat__delete", "✕");
+                remove.type = "button";
+                remove.title = "Nachricht löschen";
+                remove.setAttribute("aria-label", "Nachricht löschen");
+                remove.dataset.deleteComment = String(c.id);
+                remove.dataset.ride = String(ride.id);
+                head.appendChild(remove);
+            }
+            item.append(head, el("p", null, c.text));
+            list.appendChild(item);
+        });
+    }
+
+    const form = el("form", "ride-chat__form");
+    form.dataset.chatForm = String(ride.id);
+    const input = el("textarea");
+    input.rows = 2;
+    input.maxLength = 1000;
+    input.placeholder = "Nachricht an alle, die mitfahren …";
+    input.value = rides.drafts.get(ride.id) || "";
+    input.setAttribute("aria-label", "Nachricht");
+    input.addEventListener("input", () => rides.drafts.set(ride.id, input.value));
+    input.addEventListener("keydown", (event) => {
+        // Enter sendet, Shift+Enter macht eine neue Zeile
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            form.requestSubmit();
+        }
+    });
+    const send = el("button", "primary", "Senden");
+    send.type = "submit";
+    form.append(input, send);
+    form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        sendComment(ride.id, input);
+    });
+
+    panel.append(list, form);
+    // neueste Nachricht sichtbar
+    window.requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
+    return panel;
+}
+
+async function loadComments(rideId) {
+    try {
+        const comments = await fetchJson(`/api/rides/${rideId}/comments`);
+        const before = rides.comments.get(rideId);
+        rides.comments.set(rideId, comments);
+        const ride = rides.list.find((r) => r.id === rideId);
+        if (ride) ride.commentCount = comments.length;
+        // Nur neu zeichnen, wenn sich etwas geaendert hat (sonst springt die Seite beim Tippen)
+        if (!before || JSON.stringify(before) !== JSON.stringify(comments)) rerenderChat(rideId);
+    } catch (error) {
+        setStatus(`Chat konnte nicht geladen werden: ${error.message}`, "error");
+    }
+}
+
+/** Nur den Chat einer Karte austauschen, Fokus im Textfeld behalten */
+function rerenderChat(rideId) {
+    const card = document.querySelector(`[data-ride-card="${rideId}"]`);
+    const ride = rides.list.find((r) => r.id === rideId);
+    if (!card || !ride) return;
+    const old = card.querySelector(".ride-chat");
+    const hadFocus = old?.contains(document.activeElement);
+    const fresh = chatPanel(ride);
+    if (old) old.replaceWith(fresh);
+    else card.querySelector(".ride-card__main").appendChild(fresh);
+    const button = card.querySelector("[data-chat-ride]");
+    if (button) button.textContent = ride.commentCount ? `💬 Chat (${ride.commentCount})` : "💬 Chat";
+    if (hadFocus) fresh.querySelector("textarea")?.focus();
+}
+
+function toggleChat(rideId) {
+    if (rides.openChats.has(rideId)) {
+        rides.openChats.delete(rideId);
+    } else {
+        rides.openChats.add(rideId);
+        loadComments(rideId);
+    }
+    const card = document.querySelector(`[data-ride-card="${rideId}"]`);
+    const button = card?.querySelector("[data-chat-ride]");
+    if (button) {
+        const open = rides.openChats.has(rideId);
+        button.classList.toggle("active", open);
+        button.setAttribute("aria-expanded", String(open));
+    }
+    if (rides.openChats.has(rideId)) rerenderChat(rideId);
+    else card?.querySelector(".ride-chat")?.remove();
+    scheduleChatPolling();
+}
+
+/** Offene Chats regelmaessig nachladen, solange die Seite sichtbar ist */
+function scheduleChatPolling() {
+    window.clearInterval(rides.chatTimer);
+    rides.chatTimer = null;
+    if (!rides.openChats.size) return;
+    rides.chatTimer = window.setInterval(() => {
+        if (document.visibilityState !== "visible") return;
+        rides.openChats.forEach((id) => loadComments(id));
+    }, CHAT_POLL_MS);
+}
+
+async function sendComment(rideId, input) {
+    const text = input.value.trim();
+    if (!text) return;
+    input.disabled = true;
+    try {
+        await fetchJson(`/api/rides/${rideId}/comments`, { method: "POST", body: JSON.stringify({ text }) });
+        rides.drafts.delete(rideId);
+        input.value = "";
+        await loadComments(rideId);
+        document.querySelector(`[data-ride-card="${rideId}"] .ride-chat textarea`)?.focus();
+    } catch (error) {
+        setStatus(`Nachricht nicht gesendet: ${error.message}`, "error");
+    } finally {
+        input.disabled = false;
+    }
+}
+
+async function deleteComment(rideId, commentId) {
+    if (!window.confirm("Nachricht löschen?")) return;
+    try {
+        await fetchJson(`/api/rides/${rideId}/comments/${commentId}`, { method: "DELETE" });
+        await loadComments(rideId);
+    } catch (error) {
+        setStatus(`Löschen fehlgeschlagen: ${error.message}`, "error");
+    }
+}
+
+// ---------- Push-Erinnerungen ----------
+
+function pushSupported() {
+    return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+}
+
+/** Wie der Browser den VAPID-Schluessel braucht: Base64url -> Bytes */
+function base64UrlToBytes(text) {
+    const base64 = text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "=");
+    return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+}
+
+async function currentPushSubscription() {
+    const registration = await navigator.serviceWorker.getRegistration("/app/");
+    return registration ? registration.pushManager.getSubscription() : null;
+}
+
+async function renderPushButton() {
+    const button = byId("rides-push");
+    if (!button) return;
+    if (!pushSupported()) {
+        // iOS: Web Push gibt es nur in der installierten App (zum Home-Bildschirm hinzufuegen)
+        const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+        button.hidden = false;
+        button.disabled = true;
+        button.textContent = "🔕 Erinnerungen";
+        button.title = ios
+            ? "Auf iPhone/iPad: Motograph erst über „Teilen → Zum Home-Bildschirm“ installieren, dann hier aktivieren."
+            : "Dieser Browser unterstützt keine Push-Benachrichtigungen (oder die Seite läuft ohne HTTPS).";
+        return;
+    }
+    button.hidden = false;
+    button.disabled = false;
+    const subscription = await currentPushSubscription().catch(() => null);
+    const on = Boolean(subscription) && Notification.permission === "granted";
+    button.classList.toggle("active", on);
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "🔔 Erinnerungen an" : "🔕 Erinnerungen aktivieren";
+    button.title = on
+        ? "Du bekommst eine Meldung am Vortag und eine Stunde vor jeder Ausfahrt, bei der du dabei bist, sowie bei neuen Chat-Nachrichten. Klicken zum Ausschalten."
+        : Notification.permission === "denied"
+            ? "Benachrichtigungen sind im Browser blockiert – in den Seiteneinstellungen erlauben."
+            : "Meldung am Vortag und eine Stunde vor jeder Ausfahrt, bei der du dabei bist, sowie bei neuen Chat-Nachrichten.";
+}
+
+async function togglePush() {
+    const button = byId("rides-push");
+    button.disabled = true;
+    try {
+        const existing = await currentPushSubscription();
+        if (existing && Notification.permission === "granted") {
+            await fetchJson("/api/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint: existing.endpoint }) }).catch(() => {});
+            await existing.unsubscribe();
+            setStatus("Erinnerungen auf diesem Gerät ausgeschaltet.", "ok");
+            return;
+        }
+
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+            setStatus("Ohne Erlaubnis für Benachrichtigungen geht es nicht – in den Seiteneinstellungen des Browsers änderbar.", "error");
+            return;
+        }
+        const { publicKey } = await fetchJson("/api/push");
+        const registration = await navigator.serviceWorker.ready;
+        let subscription = existing;
+        if (!subscription) {
+            subscription = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: base64UrlToBytes(publicKey)
+            });
+        }
+        await fetchJson("/api/push/subscribe", { method: "POST", body: JSON.stringify(subscription.toJSON()) });
+        await fetchJson("/api/push/test", { method: "POST" });
+        setStatus("Erinnerungen an – zur Probe kommt gleich eine Benachrichtigung.", "ok");
+    } catch (error) {
+        setStatus(`Erinnerungen konnten nicht eingeschaltet werden: ${error.message}`, "error");
+    } finally {
+        renderPushButton();
+    }
 }
 
 // ---------- Formular ----------
@@ -345,6 +622,16 @@ async function onRidesClick(event) {
     const target = event.target instanceof Element ? event.target.closest("button") : null;
     if (!target) return;
 
+    if (target.dataset.chatRide) {
+        toggleChat(Number(target.dataset.chatRide));
+        return;
+    }
+
+    if (target.dataset.deleteComment) {
+        deleteComment(Number(target.dataset.ride), Number(target.dataset.deleteComment));
+        return;
+    }
+
     if (target.dataset.rsvp) {
         const id = Number(target.dataset.ride);
         try {
@@ -402,6 +689,11 @@ function initRides() {
         chip.addEventListener("click", () => setRidesFilter(chip.dataset.ridesFilter === "past"));
     });
     byId("rides-list").addEventListener("click", onRidesClick);
+    byId("rides-push")?.addEventListener("click", togglePush);
+    renderPushButton();
+
+    const focus = Number(new URLSearchParams(window.location.search).get("ride"));
+    if (focus) rides.focusRide = focus;
 
     loadRouteOptions();
     loadRides();

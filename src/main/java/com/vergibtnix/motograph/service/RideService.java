@@ -5,6 +5,7 @@ import com.vergibtnix.motograph.model.RideParticipant;
 import com.vergibtnix.motograph.model.RideParticipant.Status;
 import com.vergibtnix.motograph.model.Route;
 import com.vergibtnix.motograph.model.User;
+import com.vergibtnix.motograph.repository.RideCommentRepository;
 import com.vergibtnix.motograph.repository.RideParticipantRepository;
 import com.vergibtnix.motograph.repository.RideRepository;
 import com.vergibtnix.motograph.repository.RouteRepository;
@@ -39,24 +40,43 @@ public class RideService {
     public record RideView(Long id, String title, String description, long startsAt,
                            String meetingPoint, Double meetingLat, Double meetingLng,
                            RouteSummary route, Person organizer, boolean mine, Status myStatus,
-                           List<Participant> participants, long yesCount, long maybeCount, int liveCount) {}
+                           List<Participant> participants, long yesCount, long maybeCount, int liveCount,
+                           long commentCount) {}
 
     private final RideRepository rideRepository;
     private final RideParticipantRepository participantRepository;
     private final RouteRepository routeRepository;
+    private final RideCommentRepository commentRepository;
     private final CurrentUserService currentUserService;
     private final LiveRideService liveRideService;
 
     public RideService(RideRepository rideRepository,
                        RideParticipantRepository participantRepository,
                        RouteRepository routeRepository,
+                       RideCommentRepository commentRepository,
                        CurrentUserService currentUserService,
                        LiveRideService liveRideService) {
         this.rideRepository = rideRepository;
         this.participantRepository = participantRepository;
         this.routeRepository = routeRepository;
+        this.commentRepository = commentRepository;
         this.currentUserService = currentUserService;
         this.liveRideService = liveRideService;
+    }
+
+    /** Wer Erinnerungen und Kommentar-Meldungen bekommt: Zu- und Vielleicht-Sager (inkl. Organisator) */
+    @Transactional(readOnly = true)
+    public List<Long> notifiedUserIds(Long rideId) {
+        return participantRepository.findByRideIdOrderByUpdatedAtAsc(rideId).stream()
+                .filter(p -> p.getStatus() == Status.YES || p.getStatus() == Status.MAYBE)
+                .map(p -> p.getUser().getId())
+                .toList();
+    }
+
+    /** Fuer Kalender-Export und Kommentare: Ausfahrt laden oder 404 */
+    public Ride find(Long id) {
+        return rideRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ausfahrt nicht gefunden."));
     }
 
     @Transactional(readOnly = true)
@@ -103,6 +123,7 @@ public class RideService {
     public void delete(Long id) {
         Ride ride = ownRide(id, currentUserService.getCurrentUser());
         participantRepository.deleteByRideId(ride.getId());
+        commentRepository.deleteByRideId(ride.getId());
         rideRepository.delete(ride);
         liveRideService.closeGroup(ride.getId());
     }
@@ -145,16 +166,17 @@ public class RideService {
 
         ride.setTitle(request.title().trim());
         ride.setDescription(blankToNull(request.description()));
-        ride.setStartsAt(Instant.ofEpochMilli(request.startsAt()));
+        Instant startsAt = Instant.ofEpochMilli(request.startsAt());
+        if (!startsAt.equals(ride.getStartsAt())) {
+            // Neuer Termin: Erinnerungen neu verschicken
+            ride.setRemindedDay(false);
+            ride.setRemindedHour(false);
+        }
+        ride.setStartsAt(startsAt);
         ride.setMeetingPoint(blankToNull(request.meetingPoint()));
         ride.setMeetingLat(request.meetingLat());
         ride.setMeetingLng(request.meetingLng());
         ride.setRoute(route);
-    }
-
-    private Ride find(Long id) {
-        return rideRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ausfahrt nicht gefunden."));
     }
 
     private Ride ownRide(Long id, User me) {
@@ -186,7 +208,8 @@ public class RideService {
                 participants.stream().map(p -> new Participant(p.getUser().getId(), p.getUser().getUsername(), p.getStatus())).toList(),
                 participants.stream().filter(p -> p.getStatus() == Status.YES).count(),
                 participants.stream().filter(p -> p.getStatus() == Status.MAYBE).count(),
-                liveRideService.onlineCount(ride.getId()));
+                liveRideService.onlineCount(ride.getId()),
+                commentRepository.countByRideId(ride.getId()));
     }
 
     private static String blankToNull(String value) {

@@ -6,7 +6,7 @@
 //  - Kartenkacheln: angesehene Kacheln werden gespeichert und offline wiederverwendet.
 //    Gezieltes Vorab-Laden ganzer Gebiete verbietet die OSM-Tile-Policy, daher nur "was man gesehen hat".
 
-const VERSION = "2026-11-04-2";
+const VERSION = "2026-11-05-1";
 const SHELL_CACHE = `motograph-shell-${VERSION}`;
 const API_CACHE = "motograph-api";
 const TILE_CACHE = "motograph-tiles";
@@ -27,7 +27,8 @@ const PRECACHE = [
 ];
 
 // Diese API-Antworten werden fuer offline gemerkt
-const CACHEABLE_API = [/^\/api\/me$/, /^\/api\/routes(\/overview|\/favorites|\/\d+)?$/, /^\/api\/rides(\/\d+)?$/];
+const CACHEABLE_API = [/^\/api\/me$/, /^\/api\/routes(\/overview|\/favorites|\/\d+)?$/, /^\/api\/rides(\/\d+)?$/,
+    /^\/api\/rides\/\d+\/comments$/];
 
 self.addEventListener("install", (event) => {
     event.waitUntil((async () => {
@@ -46,6 +47,42 @@ self.addEventListener("activate", (event) => {
             .filter((name) => name.startsWith("motograph-shell-") && name !== SHELL_CACHE)
             .map((name) => caches.delete(name)));
         await self.clients.claim();
+    })());
+});
+
+// ---------- Push-Benachrichtigungen (Erinnerungen, Chat) ----------
+// Der Server schickt JSON { title, body, url, tag } (PushService.Message)
+
+self.addEventListener("push", (event) => {
+    let data = {};
+    try {
+        data = event.data ? event.data.json() : {};
+    } catch {
+        data = { body: event.data?.text() };
+    }
+    const url = typeof data.url === "string" && data.url.startsWith("/app/") ? data.url : "/app/rides.html";
+    event.waitUntil(self.registration.showNotification(data.title || "Motograph", {
+        body: data.body || "",
+        icon: "/app/icons/icon-192.png",
+        badge: "/app/icons/favicon-32.png",
+        tag: data.tag || undefined,
+        renotify: Boolean(data.tag),
+        data: { url }
+    }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+    const target = new URL(event.notification.data?.url || "/app/rides.html", self.location.origin);
+    event.waitUntil((async () => {
+        const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        // Offenes Motograph-Fenster wiederverwenden
+        const open = windows.find((client) => new URL(client.url).origin === target.origin);
+        if (open) {
+            await open.focus();
+            return open.navigate(target.href).catch(() => self.clients.openWindow(target.href));
+        }
+        return self.clients.openWindow(target.href);
     })());
 });
 

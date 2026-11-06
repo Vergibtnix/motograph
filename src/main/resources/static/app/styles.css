@@ -3295,3 +3295,548 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
         padding-top: max(0.9rem, env(safe-area-inset-top));
     }
 }
+
+/* ===================== GPX ===================== */
+
+.gpx-actions button {
+    font-size: 0.85rem;
+}
+
+.route-card__gpx {
+    right: 3.2rem;
+    font-size: 0.95rem;
+    text-decoration: none;
+}
+
+.route-card__gpx:hover {
+    background: #0e7490;
+}
+
+.route-card__badge {
+    position: absolute;
+    top: 0.85rem;
+    left: 5.8rem;
+    z-index: 500;
+    padding: 0.15rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #fff;
+    background: rgba(13, 148, 136, 0.92);
+}
+
+.routes-filters .routes-extra .chip {
+    text-decoration: none;
+}
+
+.share-dialog__publish {
+    align-items: flex-start;
+    border-radius: 12px;
+    padding: 0.6rem 0.75rem;
+    line-height: 1.35;
+}
+
+.share-dialog__publish input {
+    margin-top: 0.2rem;
+}
+
+.share-dialog__publish small {
+    display: block;
+    color: #94a3b8;
+}
+
+.share-dialog__publish a {
+    color: #7dd3fc;
+}
+
+/* ===================== Galerie ===================== */
+
+.gallery-stage {
+    min-height: calc(100vh - 4rem);
+}
+
+.gallery-filters {
+    display: grid;
+    grid-template-columns: minmax(200px, 1.2fr) minmax(260px, 1.6fr) minmax(150px, 0.8fr) minmax(170px, 0.9fr);
+    gap: 1.2rem 1rem;
+    align-items: center;
+    padding-top: 0.6rem;
+}
+
+.gallery-near {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 7.5rem auto;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.gallery-locate {
+    width: 2.9rem;
+    height: 2.9rem;
+    padding: 0;
+    border-radius: 8px;
+    font-size: 1.1rem;
+}
+
+.gallery-curvy {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+}
+
+.gallery-stars {
+    color: #facc15;
+    letter-spacing: 0.1em;
+}
+
+@media (max-width: 1080px) {
+    .gallery-filters {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .gallery-filters {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .gallery-near {
+        grid-template-columns: minmax(0, 1fr) 6.5rem auto;
+    }
+}
+
+/* ===================== Ausfahrten: Chat, Kalender, Push ===================== */
+
+.rides-toolbar__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.rides-push.active {
+    background: #0f766e;
+    border-color: #0f766e;
+    color: #fff;
+}
+
+.rides-push:disabled {
+    opacity: 0.6;
+    cursor: help;
+}
+
+.ride-card.focus {
+    box-shadow: 0 0 0 2px #38bdf8, 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.ride-card__calendar {
+    text-decoration: none;
+    font-size: 0.85rem;
+}
+
+.ride-card__chat.active {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+}
+
+.ride-chat {
+    display: grid;
+    gap: 0.6rem;
+    margin-top: 0.4rem;
+    padding: 0.75rem;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.7);
+    border: 1px solid rgba(148, 163, 184, 0.15);
+}
+
+.ride-chat__list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+    max-height: 320px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.ride-chat__empty {
+    color: #94a3b8;
+    font-size: 0.88rem;
+}
+
+.ride-chat__msg {
+    justify-self: start;
+    max-width: min(520px, 92%);
+    padding: 0.45rem 0.7rem;
+    border-radius: 12px 12px 12px 4px;
+    background: #273449;
+}
+
+.ride-chat__msg.mine {
+    justify-self: end;
+    border-radius: 12px 12px 4px 12px;
+    background: #1e3a8a;
+}
+
+.ride-chat__head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    font-size: 0.78rem;
+}
+
+.ride-chat__head strong {
+    color: hsl(var(--hue) 80% 72%);
+}
+
+.ride-chat__head time {
+    color: #94a3b8;
+}
+
+.ride-chat__msg p {
+    margin: 0.15rem 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.92rem;
+    color: #f1f5f9;
+}
+
+.ride-chat__delete {
+    margin-left: auto;
+    padding: 0 0.3rem;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 0.75rem;
+    line-height: 1.4;
+}
+
+.ride-chat__delete:hover {
+    color: #fca5a5;
+    transform: none;
+}
+
+.ride-chat__form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.5rem;
+    align-items: end;
+}
+
+.ride-chat__form textarea {
+    width: 100%;
+    min-height: 2.6rem;
+    resize: vertical;
+    padding: 0.55rem 0.7rem;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+    background: rgba(2, 6, 23, 0.6);
+    color: #f8fafc;
+    font: inherit;
+    font-size: 0.92rem;
+}
+
+.ride-chat__form textarea:focus {
+    outline: 2px solid rgba(56, 189, 248, 0.3);
+    border-color: #38bdf8;
+}
+
+/* ===================== Live-Karte: Sammelpunkt ===================== */
+
+.rally-box,
+.rally-suggestion {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.6rem 0.7rem;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.6);
+    border: 1px solid rgba(249, 115, 22, 0.35);
+}
+
+.rally-box__info,
+.rally-suggestion p {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.4;
+    color: #e2e8f0;
+}
+
+.rally-box__guide {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.rally-box__guide button {
+    font-size: 0.82rem;
+    padding: 0.4rem 0.7rem;
+}
+
+.rally-box__guide[hidden],
+.rally-suggestion[hidden],
+.rally-box__guide button[hidden],
+.rally-suggestion button[hidden] {
+    display: none;
+}
+
+#rally-pick.active {
+    background: #c2410c;
+    border-color: #c2410c;
+}
+
+.rally-suggestion {
+    border-color: rgba(250, 204, 21, 0.45);
+    background: rgba(66, 32, 6, 0.55);
+}
+
+.tour-map.picking {
+    cursor: crosshair;
+}
+
+.rally-marker {
+    font-size: 2.1rem;
+    line-height: 1;
+    filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.5));
+}
+
+.rally-tooltip {
+    font-weight: 700;
+    background: #c2410c;
+    color: #fff;
+    border: none;
+}
+
+.rally-tooltip::before {
+    border-top-color: #c2410c;
+}
+
+.suggestion-marker {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    font-size: 1.05rem;
+    background: rgba(250, 204, 21, 0.9);
+    border: 2px dashed #92400e;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+
+.live-alert--rally {
+    top: 4.6rem;
+    background: rgba(194, 65, 12, 0.96);
+}
+
+@media (max-width: 720px) {
+    .live-alert--rally {
+        top: auto;
+        bottom: 5rem;
+    }
+}
+
+/* ===================== Karte: andere Fahrer (Sichtbarkeit) ===================== */
+
+.presence-fab {
+    position: absolute;
+    z-index: 550;
+    top: 0.8rem;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 7rem);
+    padding: 0.5rem 0.95rem;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.92);
+    color: #f8fafc;
+    font-size: 0.85rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.presence-fab:hover {
+    transform: translateX(-50%);
+    background: #1e293b;
+}
+
+.presence-fab.on {
+    border-color: rgba(45, 212, 191, 0.7);
+    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.18), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.presence-fab[hidden],
+body:has(.drive:not([hidden])) .presence-fab {
+    display: none;
+}
+
+.presence-dialog {
+    width: min(460px, calc(100% - 2rem));
+}
+
+.presence-who {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
+.presence-who legend {
+    margin-bottom: 0.4rem;
+    font-weight: 700;
+    font-size: 0.92rem;
+}
+
+.presence-option {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.65rem 0.8rem;
+    border-radius: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    background: rgba(15, 23, 42, 0.6);
+    cursor: pointer;
+}
+
+.presence-option:has(input:checked) {
+    border-color: #38bdf8;
+    background: rgba(14, 116, 144, 0.25);
+}
+
+.presence-option input {
+    accent-color: #38bdf8;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0;
+}
+
+.presence-option span {
+    display: grid;
+}
+
+.presence-option small {
+    color: #94a3b8;
+}
+
+.presence-people:not([hidden]) {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.presence-people__list {
+    list-style: none;
+    margin: 0;
+    padding: 0.25rem;
+    max-height: 220px;
+    overflow-y: auto;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    background: rgba(2, 6, 23, 0.4);
+}
+
+.presence-people__list label {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.presence-people__list label:hover {
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.presence-people__list input {
+    accent-color: #38bdf8;
+    margin: 0;
+}
+
+.presence-people__empty,
+.presence-people__count,
+.presence-note {
+    margin: 0;
+    padding: 0.3rem 0.5rem;
+    font-size: 0.82rem;
+    color: #94a3b8;
+}
+
+.presence-note {
+    padding: 0;
+    text-align: center;
+}
+
+.presence-avatar {
+    width: 1.8rem;
+    height: 1.8rem;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    color: #fff;
+    background: hsl(var(--hue) 60% 40%);
+}
+
+.presence-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+}
+
+.presence-marker {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    color: #fff;
+    background: hsl(var(--hue) 65% 42%);
+    border: 3px solid #fff;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
+}
+
+.presence-marker.stale {
+    filter: grayscale(0.8);
+    opacity: 0.65;
+}
+
+/* Fahrtrichtung als kleines Dreieck am Rand */
+.presence-marker__arrow {
+    position: absolute;
+    inset: -9px;
+    pointer-events: none;
+}
+
+.presence-marker__arrow::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-bottom: 8px solid hsl(var(--hue) 70% 55%);
+}
+
+@media (max-width: 760px) {
+    /* Auf dem Handy als Bottom-Sheet wie bei Waze */
+    .presence-dialog {
+        width: 100%;
+        max-width: 100%;
+        margin: auto 0 0;
+        border-radius: 18px 18px 0 0;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .presence-fab {
+        top: 0.6rem;
+        font-size: 0.8rem;
+    }
+}

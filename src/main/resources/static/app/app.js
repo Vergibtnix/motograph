@@ -104,6 +104,8 @@ function updateSummary() {
 
     const saveButton = byId("route-save");
     if (saveButton) saveButton.disabled = !result;
+    const gpxButton = byId("gpx-export");
+    if (gpxButton) gpxButton.disabled = !result?.geometry?.length;
     const driveButton = byId("drive-start");
     if (driveButton) driveButton.disabled = !result?.geometry?.length;
 }
@@ -1261,6 +1263,7 @@ async function onLivePosition(position) {
     const { latitude: lat, longitude: lng, accuracy } = position.coords;
     const firstFix = live.lat == null;
     Object.assign(live, { lat, lng, accuracy, error: null });
+    reportPresence(lat, lng, position.coords);
 
     if (planner.map) {
         if (!live.marker) {
@@ -2177,6 +2180,178 @@ async function saveRoute() {
     }
 }
 
+/** Gespeicherte, geteilte oder importierte Route (gleiche Felder) in den Planer laden */
+function applyRouteToPlanner(route) {
+    const waypoints = parseJson(route.waypointsJson, []);
+
+    planner.stops = waypoints.map((w) => ({ ...newStop(w.label), lat: w.lat, lng: w.lng }));
+    while (planner.stops.length < 2) planner.stops.push(newStop());
+
+    byId("route-save-name").value = route.name || "";
+    renderStops();
+    refreshMarkers();
+
+    const geometry = parseJson(route.geometryJson, []);
+    if (geometry.length >= 2) {
+        planner.result = {
+            distanceKm: route.distanceKm,
+            durationMin: route.durationMin,
+            geometry,
+            elevationGain: route.elevationGain,
+            elevationLoss: null,
+            elevationProfile: parseJson(route.elevationProfileJson, []),
+            curviness: route.curviness
+        };
+        drawLine(planner.result.geometry, true);
+        routeChanged();
+    } else {
+        // nur Wegpunkte (z.B. GPX-Route ohne Track): Motograph rechnet die Strecke selbst
+        scheduleRouting();
+    }
+    updateSummary();
+}
+
+// ---------- GPX ----------
+
+const GPX_MAX_BYTES = 15 * 1024 * 1024; // wie GpxService.MAX_BYTES
+
+/** Liest eine GPX-Datei auf dem Server ein; speichert nichts. Liefert Felder wie eine gespeicherte Route. */
+async function parseGpxFile(file) {
+    if (file.size > GPX_MAX_BYTES) throw new Error("Die Datei ist zu groß (max. 15 MB).");
+    const response = await fetch("/api/gpx/import", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/gpx+xml",
+            "X-XSRF-TOKEN": csrfCookie(),
+            "X-File-Name": encodeURIComponent(file.name)
+        },
+        body: file
+    });
+    if (response.status === 401) {
+        window.location.reload();
+        throw new Error("Nicht angemeldet");
+    }
+    if (!response.ok) {
+        let message = `HTTP ${response.status}`;
+        try {
+            const body = await response.json();
+            message = body.message || body.error || message;
+        } catch {
+            // kein JSON
+        }
+        throw new Error(message);
+    }
+    return response.json();
+}
+
+/** Dateiauswahl oeffnen und die gewaehlte GPX-Datei an onFile geben */
+function pickGpxFile(onFile) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".gpx,application/gpx+xml,application/xml,text/xml";
+    input.addEventListener("change", () => {
+        const file = input.files?.[0];
+        if (file) onFile(file);
+    });
+    input.click();
+}
+
+function gpxImportSummary(draft) {
+    const parts = [`${toFixedNumber(draft.distanceKm)} km`];
+    if (draft.trackPoints) parts.push(`${draft.trackPoints.toLocaleString("de-DE")} Trackpunkte`);
+    if (draft.geometryJson == null) parts.push("Strecke wird neu berechnet");
+    else if (!draft.elevationFromFile) parts.push("Höhen aus dem Höhenmodell");
+    return parts.join(", ");
+}
+
+/** Karte: GPX in den Planer laden; gespeichert wird wie gewohnt mit "Speichern" */
+function importGpxIntoPlanner() {
+    pickGpxFile(async (file) => {
+        setStatus(`„${file.name}“ wird gelesen…`);
+        try {
+            const draft = await parseGpxFile(file);
+            initMap();
+            applyRouteToPlanner(draft);
+            setStatus(`GPX geladen: ${draft.name} (${gpxImportSummary(draft)}). „Speichern“ übernimmt sie in deine Routen.`, "ok");
+        } catch (error) {
+            setStatus(`GPX-Import fehlgeschlagen: ${error.message}`, "error");
+        }
+    });
+}
+
+/** Routen-Seite: GPX direkt als neue Route speichern */
+function importGpxAsRoute() {
+    pickGpxFile(async (file) => {
+        setStatus(`„${file.name}“ wird gelesen…`);
+        try {
+            const draft = await parseGpxFile(file);
+            if (draft.geometryJson == null) {
+                // ohne Track erst im Planer berechnen lassen
+                setStatus("Die Datei enthält nur Wegpunkte – öffne sie auf der Karte (📂 GPX), dort wird die Strecke berechnet.", "error");
+                return;
+            }
+            const saved = await fetchJson("/api/routes", {
+                method: "POST",
+                body: JSON.stringify({
+                    name: draft.name,
+                    distanceKm: draft.distanceKm,
+                    elevationGain: draft.elevationGain,
+                    durationMin: draft.durationMin,
+                    curviness: draft.curviness,
+                    waypointsJson: draft.waypointsJson,
+                    geometryJson: draft.geometryJson,
+                    elevationProfileJson: draft.elevationProfileJson
+                })
+            });
+            await refreshCurrentPageData();
+            setStatus(`„${saved.name}“ importiert (${gpxImportSummary(draft)}).`, "ok");
+        } catch (error) {
+            setStatus(`GPX-Import fehlgeschlagen: ${error.message}`, "error");
+        }
+    });
+}
+
+function downloadBlob(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** Karte: aktuelle (auch ungespeicherte) Route als GPX herunterladen */
+async function exportPlannerGpx() {
+    if (!planner.result) {
+        setStatus("Bitte zuerst eine Route berechnen.", "error");
+        return;
+    }
+    const stops = planner.stops.filter(hasCoords).map((s) => ({ label: s.label, lat: s.lat, lng: s.lng }));
+    const name = byId("route-save-name").value.trim() || `${stops[0]?.label || "Start"} → ${stops.at(-1)?.label || "Ziel"}`;
+    try {
+        const response = await fetch("/api/gpx/export", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-XSRF-TOKEN": csrfCookie() },
+            body: JSON.stringify({
+                name,
+                waypointsJson: JSON.stringify(stops),
+                geometryJson: JSON.stringify(planner.result.geometry),
+                elevationProfileJson: JSON.stringify(planner.result.elevationProfile || [])
+            })
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const disposition = response.headers.get("Content-Disposition") || "";
+        const fileName = decodeURIComponent((disposition.match(/filename\*=UTF-8''([^;]+)/i) || [])[1]
+            || (disposition.match(/filename="?([^";]+)"?/i) || [])[1] || "motograph-tour.gpx");
+        downloadBlob(await response.blob(), fileName);
+        setStatus("GPX heruntergeladen – z.B. in TomTom MyDrive, Garmin BaseCamp/Explore oder Kurviger importieren.", "ok");
+    } catch (error) {
+        setStatus(`GPX-Export fehlgeschlagen: ${error.message}`, "error");
+    }
+}
+
 async function loadRouteFromQuery() {
     const params = new URLSearchParams(window.location.search);
     const id = params.get("route");
@@ -2188,31 +2363,7 @@ async function loadRouteFromQuery() {
         const route = shareToken
             ? await fetchJson(`/api/share/${encodeURIComponent(shareToken)}`)
             : await fetchJson(`/api/routes/${id}`);
-        const waypoints = JSON.parse(route.waypointsJson || "[]");
-
-        planner.stops = waypoints.map((w) => ({ ...newStop(w.label), lat: w.lat, lng: w.lng }));
-        while (planner.stops.length < 2) planner.stops.push(newStop());
-
-        byId("route-save-name").value = route.name || "";
-        renderStops();
-        refreshMarkers();
-
-        if (route.geometryJson) {
-            planner.result = {
-                distanceKm: route.distanceKm,
-                durationMin: route.durationMin,
-                geometry: JSON.parse(route.geometryJson),
-                elevationGain: route.elevationGain,
-                elevationLoss: null,
-                elevationProfile: parseJson(route.elevationProfileJson, []),
-                curviness: route.curviness
-            };
-            drawLine(planner.result.geometry, true);
-            routeChanged();
-        } else {
-            scheduleRouting();
-        }
-        updateSummary();
+        applyRouteToPlanner(route);
         setStatus(shareToken
             ? `Geteilte Route "${route.name}" geladen${route.sharedBy ? ` (von ${route.sharedBy})` : ""} – „Speichern“ übernimmt sie in deine Routen.`
             : `Route "${route.name}" geladen.`, "ok");
@@ -2282,6 +2433,291 @@ function initMap() {
     loadAreaPois();
     autoStartLiveLocation();
     loadRouteFromQuery();
+    initPresence();
+}
+
+// ---------- Andere Fahrer auf der Karte (wie bei Waze) ----------
+// Einwilligung + "wer darf mich sehen" speichert der Server pro Konto (MapPresenceService),
+// der Standort selbst bleibt nur im Speicher und verfaellt nach 5 Minuten.
+
+const presence = {
+    settings: null,       // { decided, sharing, visibility, allowedUserIds }
+    people: null,         // [{ id, username }] fuer die Auswahl
+    selected: new Set(),  // Auswahl im Dialog
+    markers: new Map(),   // userId -> Leaflet-Marker
+    riders: [],
+    pollTimer: null,
+    lastSent: { at: 0, lat: null, lng: null }
+};
+
+const PRESENCE_POLL_MS = 10000;
+const PRESENCE_SEND_MS = 10000;     // hoechstens alle 10 s senden ...
+const PRESENCE_SEND_MOVE_KM = 0.05; // ... ausser man ist > 50 m weiter
+
+async function initPresence() {
+    if (!byId("presence-dialog")) return;
+    wirePresenceDialog();
+    try {
+        presence.settings = await fetchJson("/api/presence/settings");
+    } catch {
+        return; // offline: dann eben ohne
+    }
+    renderPresenceFab();
+    if (!presence.settings.decided) openPresenceDialog();
+    else if (presence.settings.sharing) startPresence();
+}
+
+function initialsOf(name) {
+    return (name || "?").split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("") || "?";
+}
+
+function renderPresenceFab() {
+    const fab = byId("presence-fab");
+    const s = presence.settings;
+    if (!fab || !s) return;
+    fab.hidden = false;
+    fab.classList.toggle("on", s.sharing);
+    if (!s.sharing) {
+        fab.textContent = "🙈 Unsichtbar";
+        fab.title = "Du bist für andere unsichtbar und siehst niemanden. Tippen zum Ändern.";
+        return;
+    }
+    const who = s.visibility === "ALL" ? "alle" : `${s.allowedUserIds.length} ${s.allowedUserIds.length === 1 ? "Fahrer" : "Fahrer"}`;
+    const online = presence.riders.length;
+    fab.textContent = `👁 Sichtbar für ${who}${online ? ` · ${online} unterwegs` : ""}`;
+    fab.title = "Wer dich sehen darf – tippen zum Ändern";
+}
+
+async function openPresenceDialog() {
+    const dialog = byId("presence-dialog");
+    const s = presence.settings || { decided: false, sharing: false, visibility: "ALL", allowedUserIds: [] };
+    presence.selected = new Set(s.allowedUserIds || []);
+    dialog.querySelectorAll('input[name="presence-visibility"]').forEach((radio) => {
+        radio.checked = radio.value === (s.visibility || "ALL");
+    });
+    byId("presence-title").textContent = s.decided ? "📍 Deine Sichtbarkeit" : "📍 Auf der Karte sichtbar sein?";
+    byId("presence-accept").textContent = s.decided && s.sharing ? "Speichern" : "Sichtbar werden";
+    byId("presence-decline").textContent = s.decided && s.sharing ? "🙈 Unsichtbar werden" : "🙈 Unsichtbar bleiben";
+    byId("presence-status").textContent = "";
+    byId("presence-people-search").value = "";
+    await renderPresencePeople();
+    if (!dialog.open) dialog.showModal();
+}
+
+function presenceVisibility() {
+    return byId("presence-dialog").querySelector('input[name="presence-visibility"]:checked')?.value || "ALL";
+}
+
+async function renderPresencePeople() {
+    const box = byId("presence-people");
+    box.hidden = presenceVisibility() !== "SELECTED";
+    if (box.hidden) return;
+
+    if (!presence.people) {
+        try {
+            presence.people = await fetchJson("/api/presence/people");
+        } catch (error) {
+            byId("presence-status").textContent = `Fahrerliste nicht ladbar: ${error.message}`;
+            return;
+        }
+    }
+    const filter = byId("presence-people-search").value.trim().toLowerCase();
+    const list = byId("presence-people-list");
+    list.innerHTML = "";
+    const shown = presence.people.filter((p) => !filter || p.username.toLowerCase().includes(filter));
+    if (!presence.people.length) {
+        list.innerHTML = '<li class="presence-people__empty">Noch keine anderen Fahrer registriert.</li>';
+    } else if (!shown.length) {
+        list.innerHTML = '<li class="presence-people__empty">Niemand gefunden.</li>';
+    }
+    shown.forEach((person) => {
+        const item = document.createElement("li");
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = presence.selected.has(person.id);
+        box.addEventListener("change", () => {
+            if (box.checked) presence.selected.add(person.id);
+            else presence.selected.delete(person.id);
+            renderPresenceCount();
+        });
+        const avatar = document.createElement("span");
+        avatar.className = "presence-avatar";
+        avatar.style.setProperty("--hue", avatarHue(person.username));
+        avatar.textContent = initialsOf(person.username);
+        const name = document.createElement("span");
+        name.textContent = person.username;
+        label.append(box, avatar, name);
+        item.appendChild(label);
+        list.appendChild(item);
+    });
+    renderPresenceCount();
+}
+
+function renderPresenceCount() {
+    const n = presence.selected.size;
+    byId("presence-people-count").textContent = n ? `${n} ${n === 1 ? "Fahrer darf" : "Fahrer dürfen"} dich sehen` : "Noch niemand ausgewählt";
+}
+
+async function savePresence(sharing) {
+    const visibility = presenceVisibility();
+    const status = byId("presence-status");
+    try {
+        presence.settings = await fetchJson("/api/presence/settings", {
+            method: "PUT",
+            body: JSON.stringify({ sharing, visibility, allowedUserIds: [...presence.selected] })
+        });
+    } catch (error) {
+        status.textContent = error.message;
+        status.className = "status error";
+        return;
+    }
+    byId("presence-dialog").close();
+    if (sharing) {
+        startPresence();
+        setStatus(visibility === "ALL"
+            ? "Du bist jetzt für alle Fahrer auf der Karte sichtbar."
+            : `Du bist jetzt für ${presence.selected.size} ausgewählte Fahrer sichtbar.`, "ok");
+    } else {
+        stopPresence();
+        setStatus("Du bist unsichtbar. Andere Fahrer siehst du dann auch nicht.", "ok");
+    }
+    renderPresenceFab();
+}
+
+function wirePresenceDialog() {
+    const dialog = byId("presence-dialog");
+    byId("presence-fab").addEventListener("click", openPresenceDialog);
+    byId("presence-accept").addEventListener("click", () => savePresence(true));
+    byId("presence-decline").addEventListener("click", () => savePresence(false));
+    dialog.querySelectorAll('input[name="presence-visibility"]').forEach((radio) => {
+        radio.addEventListener("change", renderPresencePeople);
+    });
+    byId("presence-people-search").addEventListener("input", renderPresencePeople);
+    // Klick neben den Dialog = spaeter entscheiden (beim naechsten Oeffnen der Karte wird wieder gefragt)
+    dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+    });
+
+    // Karte geschlossen: sofort von der Karte der anderen verschwinden
+    window.addEventListener("pagehide", leavePresence);
+    document.addEventListener("visibilitychange", () => {
+        if (!presence.settings?.sharing) return;
+        if (document.visibilityState === "visible") {
+            presence.lastSent.at = 0;
+            if (planner.live.lat != null) reportPresence(planner.live.lat, planner.live.lng, null);
+            pollPresence();
+        }
+    });
+}
+
+function startPresence() {
+    // Eigener Standort laeuft ueber die vorhandene Standortanzeige (ein GPS-Zugriff fuer alles)
+    if (planner.live.watchId == null) toggleLiveLocation();
+    else if (planner.live.lat != null) reportPresence(planner.live.lat, planner.live.lng, null);
+    window.clearInterval(presence.pollTimer);
+    presence.pollTimer = window.setInterval(() => {
+        if (document.visibilityState === "visible") pollPresence();
+    }, PRESENCE_POLL_MS);
+    pollPresence();
+}
+
+function stopPresence() {
+    window.clearInterval(presence.pollTimer);
+    presence.pollTimer = null;
+    presence.markers.forEach((marker) => marker.remove());
+    presence.markers.clear();
+    presence.riders = [];
+    presence.lastSent = { at: 0, lat: null, lng: null };
+}
+
+function leavePresence() {
+    if (!presence.settings?.sharing) return;
+    // keepalive: kommt auch beim Schliessen des Tabs noch an
+    fetch("/api/presence/position", { method: "DELETE", keepalive: true, headers: { "X-XSRF-TOKEN": csrfCookie() } }).catch(() => {});
+}
+
+/** Aus onLivePosition: eigene Position (gedrosselt) melden */
+function reportPresence(lat, lng, coords) {
+    if (!presence.settings?.sharing || document.visibilityState !== "visible") return;
+    const now = Date.now();
+    const last = presence.lastSent;
+    const moved = last.lat == null ? Infinity : haversineKm(last.lat, last.lng, lat, lng);
+    if (now - last.at < PRESENCE_SEND_MS && moved < PRESENCE_SEND_MOVE_KM) return;
+    presence.lastSent = { at: now, lat, lng };
+
+    const speed = coords && typeof coords.speed === "number" && coords.speed >= 0 ? coords.speed * 3.6 : null;
+    const heading = coords && typeof coords.heading === "number" && !Number.isNaN(coords.heading) ? coords.heading : null;
+    fetchJson("/api/presence/position", {
+        method: "POST",
+        body: JSON.stringify({ lat, lng, heading, speedKmh: speed, accuracy: coords?.accuracy ?? null })
+    }).catch(() => {
+        // Funkloch: naechste Position versucht es wieder
+        presence.lastSent.at = 0;
+    });
+}
+
+async function pollPresence() {
+    if (!presence.settings?.sharing || !planner.map) return;
+    let view;
+    try {
+        view = await fetchJson("/api/presence");
+    } catch {
+        return;
+    }
+    if (!view.sharing) {
+        // auf einem anderen Geraet unsichtbar geschaltet
+        presence.settings.sharing = false;
+        stopPresence();
+        renderPresenceFab();
+        return;
+    }
+    presence.riders = view.riders;
+    renderPresenceMarkers();
+    renderPresenceFab();
+}
+
+function presenceAgo(ms) {
+    const seconds = Math.round(ms / 1000);
+    if (seconds < 60) return "gerade eben";
+    return `vor ${Math.round(seconds / 60)} min`;
+}
+
+function renderPresenceMarkers() {
+    const seen = new Set();
+    presence.riders.forEach((rider) => {
+        seen.add(rider.userId);
+        const stale = rider.ageMs > 90000;
+        const moving = rider.speedKmh != null && rider.speedKmh >= 5;
+        const arrow = moving && rider.heading != null
+            ? `<span class="presence-marker__arrow" style="transform:rotate(${Math.round(rider.heading)}deg)"></span>` : "";
+        const icon = L.divIcon({
+            className: "",
+            html: `<div class="presence-marker${stale ? " stale" : ""}" style="--hue:${avatarHue(rider.username || "?")}">${arrow}<span>${initialsOf(rider.username)}</span></div>`,
+            iconSize: [34, 34],
+            iconAnchor: [17, 17]
+        });
+        const parts = [rider.username];
+        if (moving) parts.push(`${Math.round(rider.speedKmh)} km/h`);
+        parts.push(presenceAgo(rider.ageMs));
+        const tip = parts.join(" · ");
+
+        let marker = presence.markers.get(rider.userId);
+        if (!marker) {
+            marker = L.marker([rider.lat, rider.lng], { icon, zIndexOffset: 500 })
+                .bindTooltip(tip, { direction: "top", offset: [0, -16] })
+                .addTo(planner.map);
+            presence.markers.set(rider.userId, marker);
+        } else {
+            marker.setLatLng([rider.lat, rider.lng]).setIcon(icon).setTooltipContent(tip);
+        }
+    });
+    presence.markers.forEach((marker, userId) => {
+        if (!seen.has(userId)) {
+            marker.remove();
+            presence.markers.delete(userId);
+        }
+    });
 }
 
 function ensureMapVisible() {
@@ -2320,6 +2756,8 @@ function wireMapControls() {
     });
     byId("stop-add")?.addEventListener("click", addViaStop);
     byId("route-save")?.addEventListener("click", saveRoute);
+    byId("gpx-import")?.addEventListener("click", importGpxIntoPlanner);
+    byId("gpx-export")?.addEventListener("click", exportPlannerGpx);
     byId("roundtrip-go")?.addEventListener("click", generateRoundTrip);
     ["poi-fuel", "poi-rest", "poi-pass"].forEach((id) => byId(id)?.addEventListener("change", () => {
         // erst laden, wenn noch nichts da ist; sonst nur die Marker filtern
@@ -2539,6 +2977,17 @@ async function clearOfflineTiles() {
 
 /** Beim Abmelden persoenliche Daten aus dem Offline-Speicher entfernen */
 async function clearUserCaches() {
+    // Push-Abo gehoert zum Konto: nach dem Abmelden keine Erinnerungen/Chat-Texte mehr auf diesem Geraet
+    try {
+        const registration = await navigator.serviceWorker?.getRegistration("/app/");
+        const subscription = await registration?.pushManager?.getSubscription();
+        if (subscription) {
+            await fetchJson("/api/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint: subscription.endpoint }) }).catch(() => {});
+            await subscription.unsubscribe();
+        }
+    } catch {
+        // kein Push - nichts zu tun
+    }
     try {
         await caches.delete(API_CACHE_NAME);
         navigator.serviceWorker?.controller?.postMessage({ type: "clear-user-data" });
@@ -2566,7 +3015,9 @@ async function fetchJson(url, options = {}) {
 
     if (!response.ok) {
         const text = await response.text();
-        throw new Error(`HTTP ${response.status}: ${text || "Unbekannter Fehler"}`);
+        // Fehlertext vom Server (ApiErrorAdvice) bevorzugen
+        const message = parseJson(text, null)?.message;
+        throw new Error(message || `HTTP ${response.status}: ${text || "Unbekannter Fehler"}`);
     }
 
     return response.status === 204 ? null : response.json();
@@ -2801,6 +3252,9 @@ function appendRouteCard(grid, route, { editable }) {
         <button type="button" class="route-card__icon route-card__fav ${favorite ? "active" : ""}"
                 data-favorite-route="${route.id}" title="${favorite ? "Aus Favoriten entfernen" : "Als Favorit merken"}">${favorite ? "★" : "☆"}</button>
         ${shareButton}
+        ${info?.published ? '<span class="route-card__badge" title="In der öffentlichen Galerie">🌍 Galerie</span>' : ""}
+        <a class="route-card__icon route-card__gpx" href="/api/routes/${route.id}/gpx" download
+           title="Als GPX herunterladen (Navi, TomTom MyDrive, Garmin)" aria-label="Als GPX herunterladen">⬇</a>
         <button type="button" class="route-card__icon route-card__delete"
                 data-delete-route="${route.id}" title="Route loeschen">✕</button>` : ""}
         <a class="route-card__body" href="/app/map.html?route=${route.id}">
@@ -2842,6 +3296,7 @@ async function openShareDialog(routeId) {
         byId("share-qr").innerHTML = link.qrSvg;
         byId("share-native").hidden = !navigator.share;
         byId("share-copy").textContent = "Kopieren";
+        byId("share-publish").checked = Boolean(link.published);
 
         const info = state.ratings.get(routeId);
         if (info && !info.shared) {
@@ -2880,12 +3335,38 @@ function wireShareDialog() {
         try {
             await fetchJson(`/api/routes/${shareState.routeId}/share`, { method: "DELETE" });
             const info = state.ratings.get(shareState.routeId);
-            if (info) info.shared = false;
+            if (info) {
+                info.shared = false;
+                info.published = false;
+            }
             dialog.close();
             renderRoutes();
             setStatus("Freigabe beendet, der Link ist ungültig.", "ok");
         } catch (error) {
             setStatus(`Freigabe konnte nicht beendet werden: ${error.message}`, "error");
+        }
+    });
+
+    byId("share-publish").addEventListener("change", async (event) => {
+        const checkbox = event.currentTarget;
+        const published = checkbox.checked;
+        if (!shareState.routeId) return;
+        checkbox.disabled = true;
+        try {
+            const link = await fetchJson(`/api/routes/${shareState.routeId}/publish`, {
+                method: "PUT",
+                body: JSON.stringify({ published })
+            });
+            checkbox.checked = Boolean(link.published);
+            const info = state.ratings.get(shareState.routeId);
+            if (info) info.published = Boolean(link.published);
+            renderRoutes();
+            setStatus(published ? "Route ist jetzt in der Galerie zu finden." : "Route aus der Galerie genommen (Link bleibt gültig).", "ok");
+        } catch (error) {
+            checkbox.checked = !published;
+            setStatus(`Galerie-Einstellung fehlgeschlagen: ${error.message}`, "error");
+        } finally {
+            checkbox.disabled = false;
         }
     });
 
@@ -2942,6 +3423,8 @@ function syncRangeFilter() {
 function wireRouteFilters() {
     const search = byId("routes-search");
     if (!search) return;
+
+    byId("routes-gpx-import")?.addEventListener("click", importGpxAsRoute);
 
     search.addEventListener("input", () => {
         state.routeFilter.text = search.value.trim().toLowerCase();

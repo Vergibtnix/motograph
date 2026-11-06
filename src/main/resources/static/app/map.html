@@ -38,6 +38,49 @@
 <main class="map-fullscreen">
     <div id="tour-map" class="tour-map" aria-label="Motograph Karte"></div>
 
+    <!-- Andere Fahrer auf der Karte (Einwilligung siehe presence-dialog) -->
+    <button type="button" class="presence-fab" id="presence-fab" hidden aria-haspopup="dialog"></button>
+
+    <dialog id="presence-dialog" class="share-dialog presence-dialog" aria-labelledby="presence-title">
+        <form method="dialog" class="share-dialog__inner" id="presence-form">
+            <header class="share-dialog__head">
+                <h3 id="presence-title">📍 Auf der Karte sichtbar sein?</h3>
+                <button type="submit" class="share-dialog__close" aria-label="Später entscheiden" title="Später entscheiden">✕</button>
+            </header>
+            <p class="share-dialog__hint">
+                Andere Motograph-Fahrer sehen dich als Punkt auf der Karte, solange du die Karte offen hast &ndash;
+                und du siehst sie. Dein Standort wird <strong>nicht gespeichert</strong> und verschwindet spätestens
+                5&nbsp;Minuten, nachdem du die Karte schließt. Wer unsichtbar ist, sieht auch niemanden.
+            </p>
+
+            <fieldset class="presence-who">
+                <legend>Wer darf dich sehen?</legend>
+                <label class="presence-option">
+                    <input type="radio" name="presence-visibility" value="ALL" checked>
+                    <span><strong>🌍 Alle Fahrer</strong><small>Jeder, der bei Motograph angemeldet ist</small></span>
+                </label>
+                <label class="presence-option">
+                    <input type="radio" name="presence-visibility" value="SELECTED">
+                    <span><strong>👥 Nur ausgewählte</strong><small>z.B. deine Fahrgruppe</small></span>
+                </label>
+            </fieldset>
+
+            <div class="presence-people" id="presence-people" hidden>
+                <input type="search" id="presence-people-search" placeholder="Fahrer suchen…" autocomplete="off" aria-label="Fahrer suchen">
+                <ul class="presence-people__list" id="presence-people-list"></ul>
+                <p class="presence-people__count" id="presence-people-count"></p>
+            </div>
+
+            <p class="status" id="presence-status" role="status" aria-live="polite"></p>
+
+            <div class="presence-actions">
+                <button type="button" id="presence-decline">🙈 Unsichtbar bleiben</button>
+                <button type="button" id="presence-accept" class="primary">Sichtbar werden</button>
+            </div>
+            <p class="presence-note">Du kannst das jederzeit über den 👁-Knopf auf der Karte ändern.</p>
+        </form>
+    </dialog>
+
     <aside class="map-panel" id="map-panel">
         <div class="map-panel__head">
             <div>
@@ -142,6 +185,11 @@
                 <button type="button" id="route-save" class="primary" disabled>Speichern</button>
                 <button type="button" id="map-locate">Standort</button>
                 <button type="button" id="map-reset">Entfernen</button>
+            </div>
+
+            <div class="map-actions gpx-actions" role="group" aria-label="GPX">
+                <button type="button" id="gpx-import" title="GPX-Datei von Kurviger, Calimoto, Garmin, TomTom … laden">📂 GPX laden</button>
+                <button type="button" id="gpx-export" disabled title="Route als GPX für Navi, TomTom MyDrive oder Garmin">⬇ GPX</button>
             </div>
 
             <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>

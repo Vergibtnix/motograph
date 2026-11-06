@@ -16,6 +16,10 @@ public interface RouteRatingRepository extends JpaRepository<RouteRating, Long> 
     @Query("select avg(r.stars) from RouteRating r where r.route.id = :routeId")
     Double averageFor(@Param("routeId") Long routeId);
 
+    /** [routeId, Durchschnitt, Anzahl] fuer alle bewerteten Routen in einer Abfrage (Galerie) */
+    @Query("select r.route.id, avg(r.stars), count(r) from RouteRating r group by r.route.id")
+    java.util.List<Object[]> summaries();
+
     void deleteByRouteId(Long routeId);
 
     void deleteByUserId(Long userId);

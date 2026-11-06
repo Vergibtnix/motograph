@@ -92,6 +92,14 @@
                     <button type='button' class='chip' data-routes-filter='favorites'>★ Favoriten</button>
                 </div>
             </div>
+
+            <div class='filter-block routes-extra'>
+                <p class='filter-title'>Mehr</p>
+                <div class='chip-group'>
+                    <button type='button' class='chip' id='routes-gpx-import' title='Track von Kurviger, Calimoto, Garmin, TomTom … als Route speichern'>📂 GPX importieren</button>
+                    <a class='chip' href='/app/gallery.html'>🌍 Galerie</a>
+                </div>
+            </div>
         </div>
 
         <div class='routes-bar'>
@@ -115,6 +123,11 @@
                     <input type='text' id='share-url' readonly aria-label='Link zur Route'>
                     <button type='button' id='share-copy' class='primary'>Kopieren</button>
                 </div>
+                <label class='toggle share-dialog__publish'>
+                    <input type='checkbox' id='share-publish'>
+                    <span>🌍 In der öffentlichen <a href='/app/gallery.html' target='_blank'>Galerie</a> zeigen
+                        <small>Jeder kann sie dann finden, bewerten und als GPX laden.</small></span>
+                </label>
                 <div class='share-dialog__actions'>
                     <button type='button' id='share-native' hidden>📤 Teilen …</button>
                     <button type='button' id='share-revoke' class='action-danger'>Freigabe beenden</button>

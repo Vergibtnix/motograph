@@ -34,6 +34,10 @@ public class Ride {
 
     private Instant createdAt = Instant.now();
 
+    /** Push-Erinnerung am Vortag bzw. eine Stunde vorher schon verschickt (null bei alten Zeilen = nein) */
+    private Boolean remindedDay;
+    private Boolean remindedHour;
+
     public Ride() {}
 
     public Long getId() { return id; }
@@ -54,4 +58,8 @@ public class Ride {
     public User getOrganizer() { return organizer; }
     public void setOrganizer(User organizer) { this.organizer = organizer; }
     public Instant getCreatedAt() { return createdAt; }
+    public boolean isRemindedDay() { return Boolean.TRUE.equals(remindedDay); }
+    public void setRemindedDay(boolean remindedDay) { this.remindedDay = remindedDay; }
+    public boolean isRemindedHour() { return Boolean.TRUE.equals(remindedHour); }
+    public void setRemindedHour(boolean remindedHour) { this.remindedHour = remindedHour; }
 }

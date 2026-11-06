@@ -32,7 +32,9 @@ public class SecurityConfig {
                         .requestMatchers("/app/styles.css", "/app/home.css", "/app/mobile.css", "/app/assets/**",
                                 "/favicon.ico", "/error", "/register").permitAll()
                         // Geteilte Routen: Link funktioniert auch ohne Konto (Token im Link ist das Geheimnis)
-                        .requestMatchers("/app/share.html", "/app/share.js", "/api/share/*").permitAll()
+                        .requestMatchers("/app/share.html", "/app/share.js", "/api/share/*", "/api/share/*/gpx").permitAll()
+                        // Galerie: nur veroeffentlichte Routen, ebenfalls ohne Konto
+                        .requestMatchers("/app/gallery.html", "/app/gallery.js", "/api/gallery").permitAll()
                         // PWA: Manifest und Icons laedt der Browser ohne Cookies, den Service Worker auch beim Update
                         // nach abgelaufener Sitzung. Alle drei enthalten nichts Vertrauliches.
                         .requestMatchers("/app/manifest.webmanifest", "/app/sw.js", "/app/icons/**").permitAll()

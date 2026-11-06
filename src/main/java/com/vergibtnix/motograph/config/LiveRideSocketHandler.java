@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * /ws/live?ride={id}: Fahrer schicken {"type":"pos","lat":..,"lng":..,"speed":..,"heading":..,"accuracy":..}
  * und bekommen bei jeder Aenderung den Stand der ganzen Gruppe (LiveRideService.Snapshot).
+ * Der Tourguide kann ausserdem {"type":"rally","lat":..,"lng":..,"label":".."} bzw. {"type":"rally-clear"} schicken.
  * Wer mitmachen darf, prueft LiveRideHandshake schon beim Verbindungsaufbau.
  */
 @Component
@@ -51,7 +52,21 @@ public class LiveRideSocketHandler extends TextWebSocketHandler {
         if (payload.length() > MAX_MESSAGE_CHARS) return;
 
         JsonNode json = mapper.readTree(payload);
-        if (!"pos".equals(json.path("type").asText())) return;
+        String type = json.path("type").asText();
+
+        // Sammelpunkt: nur der Tourguide, LiveRideService prueft das
+        if ("rally".equals(type)) {
+            if (json.path("lat").isNumber() && json.path("lng").isNumber()) {
+                liveRideService.setRally(rideId(session), userId(session), json.get("lat").asDouble(),
+                        json.get("lng").asDouble(), json.path("label").asText(null));
+            }
+            return;
+        }
+        if ("rally-clear".equals(type)) {
+            liveRideService.clearRally(rideId(session), userId(session));
+            return;
+        }
+        if (!"pos".equals(type)) return;
 
         // Handys schicken teils mehrere Positionen pro Sekunde -> drosseln
         long now = System.currentTimeMillis();

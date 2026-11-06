@@ -29,6 +29,12 @@ public class ApiOverviewController {
                 "POST /api/routes/{id}/share",
                 "DELETE /api/routes/{id}/share",
                 "GET /api/share/{token} (ohne Anmeldung)",
+                "GET /api/share/{token}/gpx (ohne Anmeldung)",
+                "PUT /api/routes/{id}/publish",
+                "GET /api/gallery?q=&minKm=&maxKm=&minCurviness=&lat=&lng=&radiusKm=&sort= (ohne Anmeldung)",
+                "GET /api/routes/{id}/gpx",
+                "POST /api/gpx/import (GPX-Datei als Body)",
+                "POST /api/gpx/export",
                 "POST /api/routing/calculate",
                 "POST /api/weather",
                 "GET /api/rides?past=false",
@@ -37,6 +43,15 @@ public class ApiOverviewController {
                 "PUT /api/rides/{id}",
                 "DELETE /api/rides/{id}",
                 "PUT /api/rides/{id}/rsvp",
+                "GET|POST /api/rides/{id}/comments",
+                "DELETE /api/rides/{id}/comments/{commentId}",
+                "GET /api/rides/{id}/calendar.ics",
+                "GET /api/presence (sichtbare Fahrer)",
+                "GET|PUT /api/presence/settings",
+                "GET /api/presence/people",
+                "POST|DELETE /api/presence/position",
+                "GET /api/push",
+                "POST /api/push/subscribe | /unsubscribe | /test",
                 "WS /ws/live?ride={id}"
         ));
         return ResponseEntity.ok(response);

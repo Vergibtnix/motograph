@@ -39,6 +39,7 @@
     <div id="live-map" class="tour-map" aria-label="Live-Karte der Gruppe"></div>
 
     <div class="live-alert" id="live-alert" role="alert" hidden></div>
+    <div class="live-alert live-alert--rally" id="live-rally-toast" role="status" hidden></div>
 
     <aside class="map-panel" id="map-panel">
         <div class="map-panel__head">
@@ -55,6 +56,20 @@
 
             <button type="button" id="live-share" class="primary live-share">📍 Meinen Standort teilen</button>
             <p class="map-hint">Positionen werden nur während der Fahrt im Speicher gehalten und an die Gruppe verteilt, nicht gespeichert.</p>
+
+            <section class="rally-box" id="rally-box" aria-label="Sammelpunkt">
+                <p class="rally-box__info" id="rally-info">Kein Sammelpunkt gesetzt.</p>
+                <div class="rally-box__guide" id="rally-guide" hidden>
+                    <button type="button" id="rally-here" title="Sammelpunkt an deinem Standort setzen">🚩 Wir warten hier</button>
+                    <button type="button" id="rally-pick" aria-pressed="false" title="Danach auf die Karte tippen">📌 Punkt wählen</button>
+                    <button type="button" id="rally-clear" class="action-danger" hidden>Aufheben</button>
+                </div>
+            </section>
+
+            <section class="rally-suggestion" id="rally-suggestion" hidden aria-live="polite">
+                <p id="rally-suggestion-text"></p>
+                <button type="button" id="rally-suggestion-use" class="primary" hidden>🚩 Als Sammelpunkt setzen</button>
+            </section>
 
             <ol class="live-riders" id="live-riders"></ol>
 

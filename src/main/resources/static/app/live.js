@@ -19,8 +19,18 @@ const group = {
     dropped: new Set(), // wer schon als abgehaengt gemeldet wurde
     sim: null,
     wakeLock: null,
-    geometry: []
+    geometry: [],
+    isGuide: false,       // Tourguide = wer die Ausfahrt angelegt hat, darf den Sammelpunkt setzen
+    rallyMarker: null,
+    rallySetAt: null,     // erkennen, wann ein neuer Sammelpunkt kommt
+    picking: false,       // "Punkt wählen": naechster Klick auf die Karte setzt den Sammelpunkt
+    suggestionMarker: null,
+    suggestion: null,
+    toastTimer: null
 };
+
+const STOP_ICONS = { fuel: "⛽", services: "☕", rest_area: "🅿" };
+const STOP_TEXT = { fuel: "Tankstelle", services: "Raststätte", rest_area: "Rastplatz" };
 
 const GROUP_SEND_MS = 3000;     // hoechstens alle 3 s senden ...
 const GROUP_SEND_MOVE_KM = 0.025; // ... ausser man ist > 25 m weiter
@@ -218,8 +228,155 @@ function riderDetail(rider, snapshot) {
     if (rider.speedKmh != null && ["lead", "ok", "dropped", "off"].includes(rider.status)) {
         parts.push(`${Math.round(rider.speedKmh)} km/h`);
     }
+    if (rider.etaMin != null) parts.push(rider.etaMin === 0 ? "🚩 da" : `🚩 ${etaText(rider.etaMin)}`);
     if (rider.updatedAt && rider.lat != null) parts.push(ago(snapshot.serverTime - rider.updatedAt));
     return parts.join(" · ");
+}
+
+function etaText(minutes) {
+    if (minutes < 60) return `${Math.round(minutes)} min`;
+    return `${Math.floor(minutes / 60)} h ${Math.round(minutes % 60)} min`;
+}
+
+// ---------- Sammelpunkt ----------
+
+function sendRally(lat, lng, label) {
+    if (group.socket?.readyState !== WebSocket.OPEN) {
+        setStatus("Keine Verbindung – Sammelpunkt nicht gesetzt.", "error");
+        return;
+    }
+    group.socket.send(JSON.stringify({ type: "rally", lat, lng, label }));
+}
+
+function askRallyLabel(suggested) {
+    const label = window.prompt("Name für den Sammelpunkt (z.B. „Tankstelle am Ortsausgang“):", suggested);
+    return label === null ? null : (label.trim() || suggested);
+}
+
+function rallyHere() {
+    const send = (lat, lng) => {
+        const label = askRallyLabel("Wir warten hier");
+        if (label !== null) sendRally(lat, lng, label);
+    };
+    if (group.lastSent.lat != null) {
+        send(group.lastSent.lat, group.lastSent.lng);
+        return;
+    }
+    if (!navigator.geolocation) {
+        setStatus("Standort unbekannt – nutze „Punkt wählen“.", "error");
+        return;
+    }
+    navigator.geolocation.getCurrentPosition(
+        (position) => send(position.coords.latitude, position.coords.longitude),
+        () => setStatus("Standort nicht verfügbar – nutze „Punkt wählen“.", "error"),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 });
+}
+
+function setPicking(on) {
+    group.picking = on;
+    const button = byId("rally-pick");
+    button.classList.toggle("active", on);
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "✕ Abbrechen" : "📌 Punkt wählen";
+    byId("live-map").classList.toggle("picking", on);
+    if (on) setStatus("Tippe auf die Karte, wo die Gruppe warten soll.", "ok");
+}
+
+function onMapClick(event) {
+    if (!group.picking) return;
+    setPicking(false);
+    const label = askRallyLabel("Sammelpunkt");
+    if (label !== null) sendRally(event.latlng.lat, event.latlng.lng, label);
+}
+
+function showToast(text) {
+    const toast = byId("live-rally-toast");
+    toast.textContent = text;
+    toast.hidden = false;
+    window.clearTimeout(group.toastTimer);
+    group.toastTimer = window.setTimeout(() => { toast.hidden = true; }, 8000);
+}
+
+function renderRally(snapshot) {
+    const rally = snapshot.rally;
+    const me = snapshot.riders.find((r) => r.userId === group.meId);
+
+    if (rally) {
+        const icon = L.divIcon({ className: "", html: '<div class="rally-marker">🚩</div>', iconSize: [40, 40], iconAnchor: [12, 38] });
+        const tip = `Sammelpunkt: ${rally.label}`;
+        if (!group.rallyMarker) {
+            group.rallyMarker = L.marker([rally.lat, rally.lng], { icon, zIndexOffset: 2000 })
+                .bindTooltip(tip, { direction: "top", offset: [6, -34], permanent: true, className: "rally-tooltip" })
+                .addTo(group.map);
+        } else {
+            group.rallyMarker.setLatLng([rally.lat, rally.lng]).setTooltipContent(tip);
+        }
+
+        const info = [`🚩 <strong></strong>`];
+        const meta = [];
+        if (rally.setBy) meta.push(`von ${rally.setBy}`);
+        meta.push(ago(snapshot.serverTime - rally.setAt));
+        if (rally.km != null) meta.push(`km ${toFixedNumber(rally.km, 0)} der Route`);
+        if (me?.etaMin != null) meta.push(me.etaMin === 0 ? "du bist da" : `du brauchst ca. ${etaText(me.etaMin)} (${toFixedNumber(me.rallyKm)} km)`);
+        const box = byId("rally-info");
+        box.innerHTML = `${info[0]}<span></span>`;
+        box.querySelector("strong").textContent = rally.label;
+        box.querySelector("span").textContent = ` · ${meta.join(" · ")}`;
+
+        // Neuer Sammelpunkt: deutlich melden
+        if (group.rallySetAt !== rally.setAt) {
+            if (group.rallySetAt !== null || snapshot.serverTime - rally.setAt < 60000) {
+                showToast(`🚩 Neuer Sammelpunkt: ${rally.label}${me?.etaMin ? ` – ca. ${etaText(me.etaMin)}` : ""}`);
+                navigator.vibrate?.([120, 80, 120, 80, 300]);
+            }
+            group.rallySetAt = rally.setAt;
+        }
+    } else {
+        group.rallyMarker?.remove();
+        group.rallyMarker = null;
+        if (group.rallySetAt !== null) showToast("Sammelpunkt aufgehoben – weiterfahren.");
+        group.rallySetAt = null;
+        byId("rally-info").textContent = group.isGuide
+            ? "Kein Sammelpunkt. Als Tourguide kannst du einen setzen, alle sehen ihn mit Ankunftszeit."
+            : "Kein Sammelpunkt gesetzt.";
+    }
+    byId("rally-clear").hidden = !rally;
+    renderSuggestion(snapshot.suggestion);
+}
+
+function renderSuggestion(suggestion) {
+    group.suggestion = suggestion;
+    const box = byId("rally-suggestion");
+    if (!suggestion) {
+        box.hidden = true;
+        group.suggestionMarker?.remove();
+        group.suggestionMarker = null;
+        return;
+    }
+    const kind = STOP_TEXT[suggestion.type] || "Halt";
+    const name = suggestion.name ? `${kind} ${suggestion.name}` : kind;
+    const where = suggestion.km != null
+        ? `in ${toFixedNumber(suggestion.aheadKm)} km vor der Spitze (km ${toFixedNumber(suggestion.km, 0)})`
+        : `${toFixedNumber(suggestion.aheadKm)} km von der Gruppe`;
+    byId("rally-suggestion-text").textContent = `💡 Jemand ist abgehängt. Sicherer Halt: ${STOP_ICONS[suggestion.type] || "📍"} ${name} ${where}.`;
+    byId("rally-suggestion-use").hidden = !group.isGuide;
+    box.hidden = false;
+
+    const icon = L.divIcon({ className: "", html: `<div class="suggestion-marker">${STOP_ICONS[suggestion.type] || "📍"}</div>`, iconSize: [32, 32], iconAnchor: [16, 16] });
+    if (!group.suggestionMarker) {
+        group.suggestionMarker = L.marker([suggestion.lat, suggestion.lng], { icon })
+            .bindTooltip(`Vorschlag: ${name}`, { direction: "top", offset: [0, -14] })
+            .addTo(group.map);
+    } else {
+        group.suggestionMarker.setLatLng([suggestion.lat, suggestion.lng]).setIcon(icon).setTooltipContent(`Vorschlag: ${name}`);
+    }
+}
+
+function useSuggestion() {
+    const s = group.suggestion;
+    if (!s) return;
+    const kind = STOP_TEXT[s.type] || "Halt";
+    sendRally(s.lat, s.lng, s.name ? `${kind} ${s.name}` : kind);
 }
 
 function renderGroup(snapshot) {
@@ -275,6 +432,7 @@ function renderGroup(snapshot) {
     });
 
     alertDropped(riders, snapshot);
+    renderRally(snapshot);
 
     if (!group.fitted && riders.some((r) => r.lat != null)) {
         group.fitted = true;
@@ -324,6 +482,7 @@ function initGroupMap() {
     }).addTo(map);
     // Wer selbst schiebt, will nicht mehr automatisch mitgezogen werden
     map.on("dragstart", () => setFollow(false));
+    map.on("click", onMapClick);
     group.map = map;
 }
 
@@ -378,6 +537,12 @@ async function initLive() {
         fitGroup();
     });
     byId("live-follow").addEventListener("click", () => setFollow(!group.follow));
+    byId("rally-here").addEventListener("click", rallyHere);
+    byId("rally-pick").addEventListener("click", () => setPicking(!group.picking));
+    byId("rally-clear").addEventListener("click", () => {
+        if (group.socket?.readyState === WebSocket.OPEN) group.socket.send(JSON.stringify({ type: "rally-clear" }));
+    });
+    byId("rally-suggestion-use").addEventListener("click", useSuggestion);
     window.addEventListener("beforeunload", () => {
         group.closedByUs = true;
         group.socket?.close();
@@ -391,6 +556,8 @@ async function initLive() {
         const [me, ride] = await Promise.all([fetchJson("/api/me"), fetchJson(`/api/rides/${group.rideId}`)]);
         group.meId = me.id;
         group.ride = ride;
+        group.isGuide = Boolean(ride.mine);
+        byId("rally-guide").hidden = !group.isGuide;
         drawRide(ride);
 
         if (!ride.mine && ride.myStatus !== "YES" && ride.myStatus !== "MAYBE") {

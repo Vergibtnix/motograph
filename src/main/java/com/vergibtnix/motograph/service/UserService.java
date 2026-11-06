@@ -3,6 +3,8 @@ package com.vergibtnix.motograph.service;
 import com.vergibtnix.motograph.model.Ride;
 import com.vergibtnix.motograph.model.User;
 import com.vergibtnix.motograph.repository.FavoriteRepository;
+import com.vergibtnix.motograph.repository.PushSubscriptionRepository;
+import com.vergibtnix.motograph.repository.RideCommentRepository;
 import com.vergibtnix.motograph.repository.RideParticipantRepository;
 import com.vergibtnix.motograph.repository.RideRepository;
 import com.vergibtnix.motograph.repository.RouteRatingRepository;
@@ -22,13 +24,22 @@ public class UserService {
     private final FavoriteRepository favoriteRepository;
     private final RideRepository rideRepository;
     private final RideParticipantRepository participantRepository;
+    private final RideCommentRepository commentRepository;
+    private final PushSubscriptionRepository pushRepository;
+    private final MapPresenceService presenceService;
 
     public UserService(UserRepository userRepository,
                        RouteRepository routeRepository,
                        RouteRatingRepository ratingRepository,
                        FavoriteRepository favoriteRepository,
                        RideRepository rideRepository,
-                       RideParticipantRepository participantRepository) {
+                       RideParticipantRepository participantRepository,
+                       RideCommentRepository commentRepository,
+                       PushSubscriptionRepository pushRepository,
+                       MapPresenceService presenceService) {
+        this.presenceService = presenceService;
+        this.commentRepository = commentRepository;
+        this.pushRepository = pushRepository;
         this.userRepository = userRepository;
         this.routeRepository = routeRepository;
         this.ratingRepository = ratingRepository;
@@ -55,9 +66,13 @@ public class UserService {
         ratingRepository.deleteByUserId(id);
         favoriteRepository.deleteByUserId(id);
         participantRepository.deleteByUserId(id);
-        // Ausfahrten ohne Organisator ergeben keinen Sinn -> mit allen Zusagen loeschen
+        commentRepository.deleteByUserId(id);
+        pushRepository.deleteByUserId(id);
+        presenceService.forgetUser(id);
+        // Ausfahrten ohne Organisator ergeben keinen Sinn -> mit allen Zusagen und Kommentaren loeschen
         for (Ride ride : rideRepository.findByOrganizerId(id)) {
             participantRepository.deleteByRideId(ride.getId());
+            commentRepository.deleteByRideId(ride.getId());
             rideRepository.delete(ride);
         }
         routeRepository.detachUser(id);
