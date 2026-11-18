@@ -4,39 +4,37 @@
     <meta charset='UTF-8'>
     <meta name='viewport' content='width=device-width, initial-scale=1.0, viewport-fit=cover'>
     <link rel="manifest" href="/app/manifest.webmanifest">
-    <meta name="theme-color" content="#111827">
+    <meta name="theme-color" content="#070b14">
     <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
     <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Motograph">
-    <title>Motograph - Dashboard</title>
-    <link rel='preconnect' href='https://fonts.googleapis.com'>
-    <link rel='preconnect' href='https://fonts.gstatic.com' crossorigin>
-    <link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,800;1,800&display=swap'>
+    <title>Dashboard · Motograph</title>
+    <link rel="preload" href="/app/assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/app/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel='stylesheet' href='/app/styles.css'>
     <link rel='stylesheet' href='/app/home.css'>
     <link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css' integrity='sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=' crossorigin=''/>
     <link rel="stylesheet" href="/app/mobile.css">
+    <link rel="stylesheet" href="/app/ui.css">
 </head>
 <body data-page='dashboard' class='page-home'>
-<header class='topbar'>
-    <div class='brand'>
-        <span class='brand-dot' aria-hidden='true'></span>
-        <div>
-            <h1>Motograph</h1>
-            <p class='subtitle'>Dein lokales Cockpit fuer Motorradtouren</p>
-        </div>
-    </div>
-    <nav class='topbar-tabs' aria-label='Hauptnavigation'>
-        <a class='topbar-tab active' href='/app/index.html' data-page='dashboard'>Dashboard</a>
-        <a class='topbar-tab' href='/app/map.html' data-page='map'>Karte</a>
-        <a class='topbar-tab' href='/app/routes.html' data-page='routes'>Routen</a>
-        <a class='topbar-tab' href='/app/rides.html' data-page='rides'>Ausfahrten</a>
-        <a class='topbar-tab' href='/app/users.html' data-page='users'>Benutzer</a>
+<header class="topbar">
+    <a class="brand" href="/" aria-label="Motograph – Startseite">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="mg-logo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#ef4444"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+        <span class="brand-name">Moto<em>graph</em></span>
+    </a>
+    <nav class="topbar-tabs" aria-label="Hauptnavigation">
+        <a class="topbar-tab active" href="/app/index.html" data-page="dashboard" aria-current="page">Dashboard</a>
+        <a class="topbar-tab" href="/app/map.html" data-page="map">Karte</a>
+        <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
+        <a class="topbar-tab" href="/app/rides.html" data-page="rides">Ausfahrten</a>
+        <a class="topbar-tab" href="/app/gallery.html" data-page="gallery">Galerie</a>
+        <a class="topbar-tab" href="/app/users.html" data-page="users">Fahrer</a>
     </nav>
-    <div class='top-actions'><span class='badge'>…</span></div>
+    <div class="top-actions"><span class="badge">…</span></div>
 </header>
 
 <!-- ============ Hero ============ -->
@@ -61,8 +59,8 @@
         </h2>
 
         <p class='home-lead'>
-            Start setzen, Zwischenstopps per Klick, Route speichern &ndash; Motograph ist dein lokales
-            Cockpit fuer Motorradtouren. Ohne Schnickschnack.
+            Kurvige Strecken planen, mit der Gruppe losfahren, Touren teilen &ndash; Motograph ist dein
+            Cockpit für Motorradtouren. Ohne Schnickschnack.
         </p>
 
         <div class='home-actions'>
@@ -137,7 +135,7 @@
                 </svg>
                 <div class='gauge__readout'>
                     <strong id='stat-elevation'>0 hm</strong>
-                    <span>Hoehenmeter</span>
+                    <span>Höhenmeter</span>
                 </div>
             </article>
 
@@ -156,6 +154,44 @@
                 </div>
             </article>
         </div>
+    </section>
+
+    <!-- ============ Schnellstart ============ -->
+    <section class='home-section reveal'>
+        <header class='home-section__head'>
+            <p class='stage-kicker'>Schnellstart</p>
+            <h3>Was hast du vor?</h3>
+        </header>
+        <ul class='features features--links'>
+            <li>
+                <a class='feature' href='/app/map.html'>
+                    <span class='feature__icon' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z'/><path d='M9 4v14M15 6v14'/></svg></span>
+                    <h3>Tour planen</h3>
+                    <p>Start, Ziel und Zwischenstopps setzen &ndash; mit Kurvig-Modus, ohne Autobahn oder Maut.</p>
+                </a>
+            </li>
+            <li>
+                <a class='feature' href='/app/map.html#rundtour'>
+                    <span class='feature__icon' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M20 12a8 8 0 1 1-2.3-5.6'/><path d='M20 4v4.5h-4.5'/></svg></span>
+                    <h3>Rundtour erzeugen</h3>
+                    <p>Fahrzeit oder Kilometer wählen, Motograph baut die passende Runde ab deinem Start.</p>
+                </a>
+            </li>
+            <li>
+                <a class='feature' href='/app/rides.html'>
+                    <span class='feature__icon' aria-hidden='true'><svg viewBox='0 0 24 24'><path d='M4 21V4'/><path d='M4 4h12l-2 4 2 4H4'/></svg></span>
+                    <h3>Ausfahrt anlegen</h3>
+                    <p>Termin und Treffpunkt festlegen, Route anhängen und sehen, wer mitfährt.</p>
+                </a>
+            </li>
+            <li>
+                <a class='feature' href='/app/gallery.html'>
+                    <span class='feature__icon' aria-hidden='true'><svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'/></svg></span>
+                    <h3>Galerie entdecken</h3>
+                    <p>Touren anderer Fahrer finden, bewerten und als GPX ins Navi laden.</p>
+                </a>
+            </li>
+        </ul>
     </section>
 
     <!-- ============ So geht's: Strasse mit Motorrad ============ -->
@@ -190,17 +226,17 @@
             <li data-step='0'>
                 <span class='road-steps__num'>1</span>
                 <h4>Start &amp; Ziel setzen</h4>
-                <p>Adresse eintippen &ndash; Vorschlaege kommen automatisch &ndash; oder einfach auf die Karte klicken.</p>
+                <p>Adresse eintippen &ndash; Vorschläge kommen automatisch &ndash; oder einfach auf die Karte klicken.</p>
             </li>
             <li data-step='1'>
                 <span class='road-steps__num'>2</span>
                 <h4>Kurven einbauen</h4>
-                <p>Zwischenstopps hinzufuegen, per Drag &amp; Drop sortieren und Marker auf die schoensten Strassen ziehen.</p>
+                <p>Zwischenstopps hinzufügen, per Drag &amp; Drop sortieren und Marker auf die schönsten Straßen ziehen.</p>
             </li>
             <li data-step='2'>
                 <span class='road-steps__num'>3</span>
                 <h4>Speichern &amp; losfahren</h4>
-                <p>Route benennen, als Favorit merken und jederzeit wieder auf der Karte oeffnen.</p>
+                <p>Route benennen, als Favorit merken und jederzeit wieder auf der Karte öffnen.</p>
             </li>
         </ol>
     </section>
@@ -229,19 +265,33 @@
                 <circle class='headlight' cx='48' cy='14' r='2'/>
             </svg>
         </div>
-        <h3>Bereit fuer die naechste Kurve?</h3>
-        <p>Oeffne die Karte und plan deine naechste Runde.</p>
+        <h3>Bereit für die nächste Kurve?</h3>
+        <p>Öffne die Karte und plan deine nächste Runde.</p>
         <a class='btn-throttle' href='/app/map.html'>
             <span>Zur Karte</span>
             <svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 12h13M13 6l6 6-6 6' fill='none' stroke='currentColor' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg>
         </a>
     </section>
 
-    <footer class='home-footer'>
-        <span>Motograph &middot; lokal</span>
-        <span id='global-status' class='status' role='status' aria-live='polite'>Bereit.</span>
-    </footer>
+    <p id='global-status' class='status home-status' role='status' aria-live='polite'></p>
 </main>
+<footer class="site-footer">
+    <div class="site-footer__inner">
+        <div>
+            <a class="brand" href="/" aria-label="Motograph – Startseite">
+                <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+                <span class="brand-name">Moto<em>graph</em></span>
+            </a>
+            <p class="site-footer__tag">Dein Cockpit für Motorradtouren.</p>
+        </div>
+        <nav aria-label="Weitere Links">
+            <a href="/app/gallery.html">Routen-Galerie</a>
+            <a href="/app/impressum.html">Impressum</a>
+            <a href="/app/datenschutz.html">Datenschutz</a>
+        </nav>
+        <p>&copy; 2026 Motograph &middot; Kartendaten &copy; OpenStreetMap-Mitwirkende</p>
+    </div>
+</footer>
 
 <script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js' integrity='sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=' crossorigin='' defer></script>
 <script src='/app/app.js' defer></script>

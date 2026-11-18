@@ -29,8 +29,10 @@ public class SecurityConfig {
                                                    LogoutSuccessHandler keycloakLogout) throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/app/styles.css", "/app/home.css", "/app/mobile.css", "/app/assets/**",
+                        .requestMatchers("/app/styles.css", "/app/home.css", "/app/mobile.css", "/app/ui.css", "/app/assets/**",
                                 "/favicon.ico", "/error", "/register").permitAll()
+                        // Startseite entscheidet selbst (Willkommen oder Dashboard), Infoseiten sind oeffentlich
+                        .requestMatchers("/", "/app/welcome.html", "/app/impressum.html", "/app/datenschutz.html").permitAll()
                         // Geteilte Routen: Link funktioniert auch ohne Konto (Token im Link ist das Geheimnis)
                         .requestMatchers("/app/share.html", "/app/share.js", "/api/share/*", "/api/share/*/gpx").permitAll()
                         // Galerie: nur veroeffentlichte Routen, ebenfalls ohne Konto

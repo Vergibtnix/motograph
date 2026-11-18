@@ -59,7 +59,7 @@ public class WeatherService {
     public List<WeatherPoint> forecast(List<WeatherQuery> queries) {
         if (queries == null || queries.isEmpty()) return List.of();
         if (queries.size() > MAX_POINTS) {
-            throw new IllegalArgumentException("Hoechstens " + MAX_POINTS + " Punkte auf einmal.");
+            throw new IllegalArgumentException("Höchstens " + MAX_POINTS + " Punkte auf einmal.");
         }
 
         // Vorhersage reicht von heute 00:00 UTC bis 16 Tage voraus

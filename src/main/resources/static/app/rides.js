@@ -13,7 +13,11 @@ const rides = {
     comments: new Map(),  // rideId -> Kommentare
     drafts: new Map(),    // rideId -> angefangener Text (bleibt beim Neuzeichnen erhalten)
     chatTimer: null,
-    focusRide: null       // aus ?ride=ID: diese Ausfahrt hervorheben
+    focusRide: null,      // aus ?ride=ID: diese Ausfahrt hervorheben
+    users: null,          // alle Fahrer (für Einladungen), erst bei Bedarf geladen
+    openInvite: null,     // rideId mit aufgeklapptem Einladen-Bereich
+    inviteSelection: new Set(),
+    inviteFilter: ""
 };
 
 const CHAT_POLL_MS = 20000;
@@ -60,7 +64,7 @@ async function loadRouteOptions() {
     });
 }
 
-/** Wetter am Treffpunkt zur Startzeit, fuer alle kommenden Ausfahrten in einer Anfrage */
+/** Wetter am Treffpunkt zur Startzeit, für alle kommenden Ausfahrten in einer Anfrage */
 async function loadRideWeather() {
     const horizon = Date.now() + 15 * 86400000;
     const candidates = rides.list
@@ -98,14 +102,24 @@ function renderRides() {
         : `${count} ${count === 1 ? "Ausfahrt" : "Ausfahrten"} geplant`;
 
     if (!count) {
-        list.innerHTML = `<p class="routes-empty">${rides.past
-            ? "Noch keine vergangenen Ausfahrten."
-            : "Noch nichts geplant. Leg mit „+ Neue Ausfahrt“ die erste an."}</p>`;
+        list.innerHTML = rides.past
+            ? emptyStateHtml({
+                icon: "flag",
+                title: "Noch keine vergangenen Ausfahrten",
+                text: "Sobald eure erste gemeinsame Tour vorbei ist, findest du sie hier wieder."
+            })
+            : emptyStateHtml({
+                icon: "flag",
+                title: "Noch nichts geplant",
+                text: "Leg die erste Ausfahrt an: Termin, Treffpunkt und optional eine Route. Deine Gruppe sagt dann zu, vielleicht oder ab.",
+                actions: [{ label: "+ Neue Ausfahrt", id: "rides-empty-new" }]
+            });
+        byId("rides-empty-new")?.addEventListener("click", () => byId("ride-new")?.click());
         return;
     }
 
     rides.list.forEach((ride) => list.appendChild(rideCard(ride)));
-    // Karten erst zeichnen, wenn die Kacheln im DOM sind (Leaflet braucht die Groesse)
+    // Karten erst zeichnen, wenn die Kacheln im DOM sind (Leaflet braucht die Größe)
     rides.list.forEach((ride) => {
         const box = list.querySelector(`[data-ride-map="${ride.id}"]`);
         if (box && ride.route) drawCardMap(box, ride.route);
@@ -113,7 +127,7 @@ function renderRides() {
     focusRideOnce();
 }
 
-/** ?ride=ID (z.B. aus einer Push-Meldung): Ausfahrt anspringen, bei #comments den Chat oeffnen */
+/** ?ride=ID (z.B. aus einer Push-Meldung): Ausfahrt anspringen, bei #comments den Chat öffnen */
 function focusRideOnce() {
     const id = rides.focusRide;
     if (!id) return;
@@ -127,7 +141,8 @@ function focusRideOnce() {
 
 function rideCard(ride) {
     const date = new Date(ride.startsAt);
-    const card = el("article", `ride-card${ride.mine ? " mine" : ""}${rides.past ? " past" : ""}`);
+    const invitedMe = ride.invitedMe && !rides.past;
+    const card = el("article", `ride-card${ride.mine ? " mine" : ""}${rides.past ? " past" : ""}${invitedMe ? " invited-me" : ""}`);
     card.dataset.rideCard = String(ride.id);
 
     const dateBox = el("div", "ride-card__date");
@@ -185,15 +200,26 @@ function rideCard(ride) {
     // Wer kommt?
     const people = el("div", "ride-card__people");
     const going = ride.participants.filter((p) => p.status !== "NO");
+    const invited = ride.invited || [];
     people.appendChild(el("span", "ride-card__count",
-        `${ride.yesCount} dabei${ride.maybeCount ? `, ${ride.maybeCount} vielleicht` : ""}`));
+        `${ride.yesCount} dabei${ride.maybeCount ? `, ${ride.maybeCount} vielleicht` : ""}${invited.length ? `, ${invited.length} eingeladen` : ""}`));
     going.forEach((p) => {
         const chip = el("span", `person-chip ${p.status === "MAYBE" ? "maybe" : ""}`, p.username);
         chip.style.setProperty("--hue", avatarHue(p.username || "?"));
         chip.title = p.status === "MAYBE" ? "vielleicht" : "dabei";
         people.appendChild(chip);
     });
+    invited.forEach((p) => {
+        const chip = el("span", "person-chip invited", `✉ ${p.username}`);
+        chip.title = "eingeladen, hat noch nicht geantwortet";
+        people.appendChild(chip);
+    });
     main.appendChild(people);
+
+    if (invitedMe) {
+        main.appendChild(el("p", "ride-card__invite-note",
+            `✉ ${ride.organizer.username} hat dich eingeladen – bist du dabei?`));
+    }
 
     // Aktionen
     const actions = el("div", "ride-card__actions");
@@ -235,6 +261,16 @@ function rideCard(ride) {
         actions.appendChild(calendar);
     }
 
+    if (ride.mine && !rides.past) {
+        const open = rides.openInvite === ride.id;
+        const invite = el("button", `ride-card__invite${open ? " active" : ""}`, "✉ Einladen");
+        invite.type = "button";
+        invite.dataset.inviteRide = String(ride.id);
+        invite.setAttribute("aria-expanded", String(open));
+        invite.title = "Fahrer zu dieser Ausfahrt einladen – sie bekommen eine Benachrichtigung";
+        actions.appendChild(invite);
+    }
+
     if (ride.mine) {
         const edit = el("button", "ride-card__edit", "Bearbeiten");
         edit.type = "button";
@@ -245,6 +281,7 @@ function rideCard(ride) {
         actions.append(edit, remove);
     }
     main.appendChild(actions);
+    if (rides.openInvite === ride.id && ride.mine && !rides.past) main.appendChild(invitePanel(ride));
     if (chatOpen) main.appendChild(chatPanel(ride));
 
     card.append(dateBox, main);
@@ -256,6 +293,183 @@ function rideCard(ride) {
         card.appendChild(mapBox);
     }
     return card;
+}
+
+// ---------- Einladungen (Organisator) ----------
+
+function invitePanel(ride) {
+    const panel = el("section", "ride-invite");
+    panel.dataset.invitePanel = String(ride.id);
+    panel.setAttribute("aria-label", `Fahrer zu ${ride.title} einladen`);
+
+    const head = el("div", "ride-invite__head");
+    head.appendChild(el("strong", null, "Wen möchtest du einladen?"));
+    panel.appendChild(head);
+
+    if (!rides.users) {
+        panel.appendChild(el("p", "map-hint", "Fahrer werden geladen…"));
+        return panel;
+    }
+
+    const status = new Map(ride.participants.map((p) => [p.userId, p.status]));
+    const invited = new Set((ride.invited || []).map((p) => p.id));
+    const others = rides.users
+        .filter((u) => u.id !== ride.organizer.id)
+        .sort((a, b) => (a.username || "").localeCompare(b.username || ""));
+
+    if (!others.length) {
+        panel.appendChild(el("p", "map-hint", "Außer dir hat sich noch niemand registriert."));
+        return panel;
+    }
+
+    const search = el("input", "ride-invite__search");
+    search.type = "search";
+    search.placeholder = "Fahrer suchen …";
+    search.value = rides.inviteFilter;
+    search.setAttribute("aria-label", "Fahrer suchen");
+    search.dataset.inviteSearch = String(ride.id);
+    panel.appendChild(search);
+
+    const filter = rides.inviteFilter.trim().toLowerCase();
+    const list = el("ul", "ride-invite__list");
+    const selectable = [];
+    others.filter((u) => !filter || (u.username || "").toLowerCase().includes(filter)).forEach((user) => {
+        const item = el("li");
+        const label = el("label");
+        const answer = status.get(user.id);
+        const name = el("span", null, user.username);
+
+        if (answer === "YES" || answer === "MAYBE") {
+            label.classList.add("disabled");
+            label.append(name, el("small", null, answer === "YES" ? "✓ dabei" : "vielleicht"));
+        } else if (invited.has(user.id)) {
+            label.classList.add("disabled");
+            const undo = el("button", "action-danger", "Zurückziehen");
+            undo.type = "button";
+            undo.dataset.uninvite = String(user.id);
+            undo.dataset.ride = String(ride.id);
+            label.append(name, el("small", null, "✉ eingeladen"), undo);
+        } else {
+            const box = el("input");
+            box.type = "checkbox";
+            box.value = String(user.id);
+            box.checked = rides.inviteSelection.has(user.id);
+            box.dataset.inviteUser = String(user.id);
+            selectable.push(user.id);
+            label.append(box, name);
+            if (answer === "NO") label.appendChild(el("small", null, "hatte abgesagt"));
+        }
+        item.appendChild(label);
+        list.appendChild(item);
+    });
+    if (!list.children.length) list.appendChild(el("li", "map-hint", "Niemand gefunden."));
+    panel.appendChild(list);
+
+    const actions = el("div", "ride-invite__actions");
+    const count = rides.inviteSelection.size;
+    const send = el("button", "primary", count ? `✉ ${count} Fahrer einladen` : "✉ Einladen");
+    send.type = "button";
+    send.disabled = !count;
+    send.dataset.inviteSend = String(ride.id);
+    actions.appendChild(send);
+    if (selectable.length > 1) {
+        const all = el("button", null, "Alle auswählen");
+        all.type = "button";
+        all.dataset.inviteAll = selectable.join(",");
+        all.dataset.ride = String(ride.id);
+        actions.appendChild(all);
+    }
+    const cancel = el("button", null, "Schließen");
+    cancel.type = "button";
+    cancel.dataset.inviteRide = String(ride.id);
+    actions.appendChild(cancel);
+    panel.appendChild(actions);
+    panel.appendChild(el("p", "map-hint", "Eingeladene sehen die Ausfahrt hervorgehoben und bekommen eine Push-Meldung (wenn sie Erinnerungen aktiviert haben)."));
+    return panel;
+}
+
+/** Nur den Einladen-Bereich einer Karte neu zeichnen (Fokus in der Suche behalten) */
+function rerenderInvite(rideId) {
+    const card = document.querySelector(`[data-ride-card="${rideId}"]`);
+    const ride = rides.list.find((r) => r.id === rideId);
+    if (!card || !ride) return;
+    const old = card.querySelector(".ride-invite");
+    const hadSearchFocus = document.activeElement?.matches?.("[data-invite-search]");
+    const fresh = invitePanel(ride);
+    if (old) old.replaceWith(fresh);
+    else card.querySelector(".ride-card__actions").after(fresh);
+    if (hadSearchFocus) {
+        const search = fresh.querySelector("[data-invite-search]");
+        search?.focus();
+        search?.setSelectionRange(search.value.length, search.value.length);
+    }
+}
+
+async function toggleInvite(rideId) {
+    const opening = rides.openInvite !== rideId;
+    rides.openInvite = opening ? rideId : null;
+    rides.inviteSelection = new Set();
+    rides.inviteFilter = "";
+    renderRides();
+    if (!opening) return;
+    document.querySelector(`[data-invite-panel="${rideId}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (!rides.users) {
+        try {
+            const users = await fetchJson("/api/users");
+            rides.users = users.map((u) => ({ id: u.id, username: u.username }));
+        } catch (error) {
+            setStatus(`Fahrer konnten nicht geladen werden: ${error.message}`, "error");
+            rides.users = null;
+            return;
+        }
+        rerenderInvite(rideId);
+    }
+}
+
+function replaceRide(updated) {
+    rides.list = rides.list.map((r) => (r.id === updated.id ? updated : r));
+}
+
+async function sendInvites(rideId) {
+    const userIds = [...rides.inviteSelection];
+    if (!userIds.length) return;
+    try {
+        const updated = await fetchJson(`/api/rides/${rideId}/invitations`, {
+            method: "POST",
+            body: JSON.stringify({ userIds })
+        });
+        replaceRide(updated);
+        rides.inviteSelection = new Set();
+        renderRides();
+        setStatus(`${userIds.length === 1 ? "Einladung" : `${userIds.length} Einladungen`} verschickt.`, "ok");
+    } catch (error) {
+        setStatus(`Einladen fehlgeschlagen: ${error.message}`, "error");
+    }
+}
+
+async function withdrawInvite(rideId, userId) {
+    try {
+        const updated = await fetchJson(`/api/rides/${rideId}/invitations/${userId}`, { method: "DELETE" });
+        replaceRide(updated);
+        rerenderInvite(rideId);
+        setStatus("Einladung zurückgezogen.", "ok");
+    } catch (error) {
+        setStatus(`Zurückziehen fehlgeschlagen: ${error.message}`, "error");
+    }
+}
+
+function onInviteInput(event) {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target.dataset.inviteUser) {
+        const id = Number(target.dataset.inviteUser);
+        if (target.checked) rides.inviteSelection.add(id);
+        else rides.inviteSelection.delete(id);
+        rerenderInvite(Number(target.closest("[data-invite-panel]").dataset.invitePanel));
+    } else if (target.dataset.inviteSearch) {
+        rides.inviteFilter = target.value;
+        rerenderInvite(Number(target.dataset.inviteSearch));
+    }
 }
 
 // ---------- Chat / Kommentare ----------
@@ -337,7 +551,7 @@ async function loadComments(rideId) {
         rides.comments.set(rideId, comments);
         const ride = rides.list.find((r) => r.id === rideId);
         if (ride) ride.commentCount = comments.length;
-        // Nur neu zeichnen, wenn sich etwas geaendert hat (sonst springt die Seite beim Tippen)
+        // Nur neu zeichnen, wenn sich etwas geändert hat (sonst springt die Seite beim Tippen)
         if (!before || JSON.stringify(before) !== JSON.stringify(comments)) rerenderChat(rideId);
     } catch (error) {
         setStatus(`Chat konnte nicht geladen werden: ${error.message}`, "error");
@@ -378,7 +592,7 @@ function toggleChat(rideId) {
     scheduleChatPolling();
 }
 
-/** Offene Chats regelmaessig nachladen, solange die Seite sichtbar ist */
+/** Offene Chats regelmäßig nachladen, solange die Seite sichtbar ist */
 function scheduleChatPolling() {
     window.clearInterval(rides.chatTimer);
     rides.chatTimer = null;
@@ -422,7 +636,7 @@ function pushSupported() {
     return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
-/** Wie der Browser den VAPID-Schluessel braucht: Base64url -> Bytes */
+/** Wie der Browser den VAPID-Schlüssel braucht: Base64url -> Bytes */
 function base64UrlToBytes(text) {
     const base64 = text.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(text.length / 4) * 4, "=");
     return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -437,7 +651,7 @@ async function renderPushButton() {
     const button = byId("rides-push");
     if (!button) return;
     if (!pushSupported()) {
-        // iOS: Web Push gibt es nur in der installierten App (zum Home-Bildschirm hinzufuegen)
+        // iOS: Web Push gibt es nur in der installierten App (zum Home-Bildschirm hinzufügen)
         const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
         button.hidden = false;
         button.disabled = true;
@@ -627,6 +841,24 @@ async function onRidesClick(event) {
         return;
     }
 
+    if (target.dataset.inviteRide) {
+        toggleInvite(Number(target.dataset.inviteRide));
+        return;
+    }
+    if (target.dataset.inviteSend) {
+        sendInvites(Number(target.dataset.inviteSend));
+        return;
+    }
+    if (target.dataset.inviteAll) {
+        target.dataset.inviteAll.split(",").forEach((id) => rides.inviteSelection.add(Number(id)));
+        rerenderInvite(Number(target.dataset.ride));
+        return;
+    }
+    if (target.dataset.uninvite) {
+        withdrawInvite(Number(target.dataset.ride), Number(target.dataset.uninvite));
+        return;
+    }
+
     if (target.dataset.deleteComment) {
         deleteComment(Number(target.dataset.ride), Number(target.dataset.deleteComment));
         return;
@@ -689,6 +921,7 @@ function initRides() {
         chip.addEventListener("click", () => setRidesFilter(chip.dataset.ridesFilter === "past"));
     });
     byId("rides-list").addEventListener("click", onRidesClick);
+    byId("rides-list").addEventListener("input", onInviteInput);
     byId("rides-push")?.addEventListener("click", togglePush);
     renderPushButton();
 

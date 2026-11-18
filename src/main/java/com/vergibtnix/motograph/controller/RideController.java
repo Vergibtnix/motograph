@@ -27,6 +27,8 @@ public class RideController {
 
     public record CommentRequest(String text) {}
 
+    public record InviteRequest(List<Long> userIds) {}
+
     private final RideService rideService;
     private final RideCommentService commentService;
     private final RideCalendarService calendarService;
@@ -67,6 +69,18 @@ public class RideController {
     @PutMapping("/{id}/rsvp")
     public ResponseEntity<RideView> rsvp(@PathVariable Long id, @RequestBody RsvpRequest request) {
         return ResponseEntity.ok(rideService.respond(id, request.status()));
+    }
+
+    // ---------- Einladungen (nur Organisator) ----------
+
+    @PostMapping("/{id}/invitations")
+    public ResponseEntity<RideView> invite(@PathVariable Long id, @RequestBody InviteRequest request) {
+        return ResponseEntity.ok(rideService.invite(id, request.userIds()));
+    }
+
+    @DeleteMapping("/{id}/invitations/{userId}")
+    public ResponseEntity<RideView> uninvite(@PathVariable Long id, @PathVariable Long userId) {
+        return ResponseEntity.ok(rideService.uninvite(id, userId));
     }
 
     // ---------- Kommentare ----------

@@ -89,7 +89,7 @@ class LiveRallyTest {
         ReflectionTestUtils.setField(organizer, "id", 7L);
         ride.setOrganizer(organizer);
         when(rides.findById(1L)).thenReturn(Optional.of(ride));
-        LiveRideService service = new LiveRideService(rides, mock(RideParticipantRepository.class), mock(PoiService.class));
+        LiveRideService service = new LiveRideService(rides, mock(RideParticipantRepository.class), mock(PoiService.class), mock(PushService.class));
 
         WebSocketSession session = mock(WebSocketSession.class);
         service.join(1L, session, 7L, "guide");

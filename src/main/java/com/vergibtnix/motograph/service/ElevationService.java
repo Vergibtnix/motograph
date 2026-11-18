@@ -64,7 +64,7 @@ public class ElevationService {
             double[] gainLoss = elevationUtils.calculateGainAndLoss(heights, NOISE_THRESHOLD_M);
             return new ElevationResult(Math.round(gainLoss[0]), Math.round(gainLoss[1]), profile);
         } catch (Exception e) {
-            log.warn("Hoehenprofil konnte nicht geladen werden: {}", e.getMessage());
+            log.warn("Höhenprofil konnte nicht geladen werden: {}", e.getMessage());
             return null;
         }
     }

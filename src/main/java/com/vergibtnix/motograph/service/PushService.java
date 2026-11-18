@@ -49,6 +49,8 @@ public class PushService {
     private static final String KEY_PUBLIC = "vapid.public";
     private static final String KEY_PRIVATE = "vapid.private";
     private static final Duration TTL = Duration.ofHours(12);
+    /** Durchsagen sind nach ein paar Minuten ueberholt */
+    private static final Duration URGENT_TTL = Duration.ofMinutes(10);
 
     /**
      * Nur bekannte Push-Dienste: sonst koennte man den Server mit einer selbst gewaehlten "Endpoint"-URL
@@ -119,9 +121,9 @@ public class PushService {
             settingRepository.save(new AppSetting(KEY_PRIVATE, Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded())));
             publicKey = (ECPublicKey) pair.getPublic();
             privateKey = pair.getPrivate();
-            log.info("Neue VAPID-Schluessel fuer Web Push erzeugt.");
+            log.info("Neue VAPID-Schlüssel für Web Push erzeugt.");
         } catch (Exception e) {
-            throw new IllegalStateException("VAPID-Schluessel nicht lesbar", e);
+            throw new IllegalStateException("VAPID-Schlüssel nicht lesbar", e);
         }
     }
 
@@ -131,14 +133,14 @@ public class PushService {
     public void subscribe(SubscribeRequest request) {
         if (request == null || request.endpoint() == null || request.keys() == null
                 || request.keys().p256dh() == null || request.keys().auth() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unvollstaendiges Push-Abo.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unvollständiges Push-Abo.");
         }
         validateEndpoint(request.endpoint());
         try {
             WebPushCrypto.publicKeyFromRaw(WebPushCrypto.fromB64(request.keys().p256dh()));
             if (WebPushCrypto.fromB64(request.keys().auth()).length != 16) throw new IllegalArgumentException();
         } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ungueltige Schluessel im Push-Abo.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ungültige Schlüssel im Push-Abo.");
         }
 
         User me = currentUserService.getCurrentUser();
@@ -171,12 +173,12 @@ public class PushService {
         try {
             uri = URI.create(endpoint);
         } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ungueltiger Push-Endpunkt.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ungültiger Push-Endpunkt.");
         }
         String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
         boolean known = PUSH_HOST_SUFFIXES.stream().anyMatch(s -> host.equals(s) || host.endsWith("." + s));
         if (!"https".equals(uri.getScheme()) || uri.getPort() != -1 && uri.getPort() != 443 || !known || endpoint.length() > 1024) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dieser Push-Dienst wird nicht unterstuetzt.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dieser Push-Dienst wird nicht unterstützt.");
         }
     }
 
@@ -184,6 +186,14 @@ public class PushService {
 
     /** Schickt die Nachricht im Hintergrund an alle Geraete der Fahrer. */
     public void sendToUsers(Collection<Long> userIds, Message message) {
+        sendToUsers(userIds, message, false);
+    }
+
+    /**
+     * urgent = sofort zustellen, auch wenn das Handy im Energiesparmodus ist (Durchsagen waehrend der Fahrt).
+     * Solche Meldungen veralten schnell, daher auch nur kurz vorhalten.
+     */
+    public void sendToUsers(Collection<Long> userIds, Message message, boolean urgent) {
         if (userIds.isEmpty()) return;
         List<PushSubscription> subscriptions = subscriptionRepository.findByUserIdIn(new HashSet<>(userIds));
         if (subscriptions.isEmpty()) return;
@@ -200,11 +210,11 @@ public class PushService {
             String endpoint = subscription.getEndpoint();
             String p256dh = subscription.getP256dh();
             String auth = subscription.getAuth();
-            sender.submit(() -> deliver(endpoint, p256dh, auth, payload));
+            sender.submit(() -> deliver(endpoint, p256dh, auth, payload, urgent));
         }
     }
 
-    private void deliver(String endpoint, String p256dh, String auth, byte[] payload) {
+    private void deliver(String endpoint, String p256dh, String auth, byte[] payload, boolean urgent) {
         try {
             byte[] body = WebPushCrypto.encrypt(payload, WebPushCrypto.fromB64(p256dh), WebPushCrypto.fromB64(auth));
             URI uri = URI.create(endpoint);
@@ -215,8 +225,8 @@ public class PushService {
             HttpRequest request = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(15))
                     .header("Authorization", authorization)
-                    .header("TTL", String.valueOf(TTL.toSeconds()))
-                    .header("Urgency", "normal")
+                    .header("TTL", String.valueOf(urgent ? URGENT_TTL.toSeconds() : TTL.toSeconds()))
+                    .header("Urgency", urgent ? "high" : "normal")
                     .header("Content-Encoding", "aes128gcm")
                     .header("Content-Type", "application/octet-stream")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(body))

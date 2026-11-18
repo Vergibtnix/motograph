@@ -5,6 +5,7 @@ import com.vergibtnix.motograph.model.User;
 import com.vergibtnix.motograph.repository.FavoriteRepository;
 import com.vergibtnix.motograph.repository.PushSubscriptionRepository;
 import com.vergibtnix.motograph.repository.RideCommentRepository;
+import com.vergibtnix.motograph.repository.RideInvitationRepository;
 import com.vergibtnix.motograph.repository.RideParticipantRepository;
 import com.vergibtnix.motograph.repository.RideRepository;
 import com.vergibtnix.motograph.repository.RouteRatingRepository;
@@ -27,6 +28,7 @@ public class UserService {
     private final RideCommentRepository commentRepository;
     private final PushSubscriptionRepository pushRepository;
     private final MapPresenceService presenceService;
+    private final RideInvitationRepository invitationRepository;
 
     public UserService(UserRepository userRepository,
                        RouteRepository routeRepository,
@@ -36,8 +38,10 @@ public class UserService {
                        RideParticipantRepository participantRepository,
                        RideCommentRepository commentRepository,
                        PushSubscriptionRepository pushRepository,
-                       MapPresenceService presenceService) {
+                       MapPresenceService presenceService,
+                       RideInvitationRepository invitationRepository) {
         this.presenceService = presenceService;
+        this.invitationRepository = invitationRepository;
         this.commentRepository = commentRepository;
         this.pushRepository = pushRepository;
         this.userRepository = userRepository;
@@ -66,12 +70,14 @@ public class UserService {
         ratingRepository.deleteByUserId(id);
         favoriteRepository.deleteByUserId(id);
         participantRepository.deleteByUserId(id);
+        invitationRepository.deleteByUserId(id);
         commentRepository.deleteByUserId(id);
         pushRepository.deleteByUserId(id);
         presenceService.forgetUser(id);
         // Ausfahrten ohne Organisator ergeben keinen Sinn -> mit allen Zusagen und Kommentaren loeschen
         for (Ride ride : rideRepository.findByOrganizerId(id)) {
             participantRepository.deleteByRideId(ride.getId());
+            invitationRepository.deleteByRideId(ride.getId());
             commentRepository.deleteByRideId(ride.getId());
             rideRepository.delete(ride);
         }

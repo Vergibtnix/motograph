@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="manifest" href="/app/manifest.webmanifest">
-    <meta name="theme-color" content="#111827">
+    <meta name="theme-color" content="#070b14">
     <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
     <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,31 +12,42 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Motograph">
     <meta name="description" content="Motorradtouren aus der Motograph-Community: nach Region, Länge und Kurvigkeit suchen, bewerten und als GPX laden.">
-    <title>Motograph – Routen-Galerie</title>
+    <title>Routen-Galerie · Motograph</title>
+    <link rel="preload" href="/app/assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/app/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/app/styles.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
     <link rel="stylesheet" href="/app/mobile.css">
+    <link rel="stylesheet" href="/app/ui.css">
 </head>
-<body data-page="gallery" class="page-gallery">
+<body data-page="gallery" class="page-gallery page-inner page-public">
 <header class="topbar">
-    <div class="brand">
-        <span class="brand-dot" aria-hidden="true"></span>
-        <div>
-            <h1>Motograph</h1>
-            <p class="subtitle">Routen-Galerie der Community</p>
+    <a class="brand" href="/" aria-label="Motograph – Startseite">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="mg-logo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#ef4444"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+        <span class="brand-name">Moto<em>graph</em></span>
+    </a>
+    <nav class="topbar-tabs" aria-label="Hauptnavigation" hidden>
+        <a class="topbar-tab" href="/app/index.html" data-page="dashboard">Dashboard</a>
+        <a class="topbar-tab" href="/app/map.html" data-page="map">Karte</a>
+        <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
+        <a class="topbar-tab" href="/app/rides.html" data-page="rides">Ausfahrten</a>
+        <a class="topbar-tab active" href="/app/gallery.html" data-page="gallery" aria-current="page">Galerie</a>
+        <a class="topbar-tab" href="/app/users.html" data-page="users">Fahrer</a>
+    </nav>
+    <div class="top-actions"><a class="nav-btn" id="gallery-app-link" href="/oauth2/authorization/keycloak">Anmelden</a><a class="nav-btn primary" id="gallery-register" href="/oauth2/authorization/keycloak?register">Registrieren</a></div>
+</header>
+
+<header class="page-header">
+    <div class="page-header__inner">
+        <div class="page-header__copy">
+            <p class="stage-kicker">Community</p>
+            <h1>Routen-<span class="accent">Galerie</span></h1>
+            <p class="page-header__lead">Touren entdecken, die andere Fahrer teilen. Nach Region, Länge und Kurven filtern &ndash; ansehen, als GPX ins Navi laden oder in Motograph übernehmen.</p>
         </div>
-    </div>
-    <div class="top-actions">
-        <a class="nav-btn" id="gallery-app-link" href="/app/index.html">Anmelden</a>
     </div>
 </header>
 
 <main class="app-stage gallery-stage">
-    <section class="stage-header">
-        <p class="stage-kicker">Galerie</p>
-        <h3>Touren entdecken, die andere Fahrer teilen.</h3>
-        <p>Nach Region, Länge und Kurven filtern &ndash; ansehen, als GPX ins Navi laden oder in Motograph übernehmen.</p>
-    </section>
 
     <section class="routes-browser gallery-browser">
         <form class="gallery-filters" id="gallery-filters" role="search">
@@ -101,6 +112,23 @@
         <div id="gallery-grid" class="routes-grid"></div>
     </section>
 </main>
+<footer class="site-footer">
+    <div class="site-footer__inner">
+        <div>
+            <a class="brand" href="/" aria-label="Motograph – Startseite">
+                <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+                <span class="brand-name">Moto<em>graph</em></span>
+            </a>
+            <p class="site-footer__tag">Dein Cockpit für Motorradtouren.</p>
+        </div>
+        <nav aria-label="Weitere Links">
+            <a href="/app/gallery.html">Routen-Galerie</a>
+            <a href="/app/impressum.html">Impressum</a>
+            <a href="/app/datenschutz.html">Datenschutz</a>
+        </nav>
+        <p>&copy; 2026 Motograph &middot; Kartendaten &copy; OpenStreetMap-Mitwirkende</p>
+    </div>
+</footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="/app/gallery.js" defer></script>

@@ -6,7 +6,7 @@
 //  - Kartenkacheln: angesehene Kacheln werden gespeichert und offline wiederverwendet.
 //    Gezieltes Vorab-Laden ganzer Gebiete verbietet die OSM-Tile-Policy, daher nur "was man gesehen hat".
 
-const VERSION = "2026-11-05-1";
+const VERSION = "2026-11-18-2";
 const SHELL_CACHE = `motograph-shell-${VERSION}`;
 const API_CACHE = "motograph-api";
 const TILE_CACHE = "motograph-tiles";
@@ -19,6 +19,9 @@ const PRECACHE = [
     "/app/styles.css",
     "/app/home.css",
     "/app/mobile.css",
+    "/app/ui.css",
+    "/app/assets/fonts/inter-latin-wght-normal.woff2",
+    "/app/assets/fonts/barlow-condensed-latin-800-italic.woff2",
     "/app/manifest.webmanifest",
     "/app/icons/icon-192.png",
     "/app/icons/favicon-32.png",
@@ -26,7 +29,7 @@ const PRECACHE = [
     "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
 ];
 
-// Diese API-Antworten werden fuer offline gemerkt
+// Diese API-Antworten werden für offline gemerkt
 const CACHEABLE_API = [/^\/api\/me$/, /^\/api\/routes(\/overview|\/favorites|\/\d+)?$/, /^\/api\/rides(\/\d+)?$/,
     /^\/api\/rides\/\d+\/comments$/];
 
@@ -61,12 +64,16 @@ self.addEventListener("push", (event) => {
         data = { body: event.data?.text() };
     }
     const url = typeof data.url === "string" && data.url.startsWith("/app/") ? data.url : "/app/rides.html";
+    // Durchsage des Organisators waehrend der Fahrt: bleibt stehen, bis man sie wegtippt, und vibriert deutlich
+    const liveNotice = typeof data.tag === "string" && data.tag.startsWith("live-notice-");
     event.waitUntil(self.registration.showNotification(data.title || "Motograph", {
         body: data.body || "",
         icon: "/app/icons/icon-192.png",
         badge: "/app/icons/favicon-32.png",
         tag: data.tag || undefined,
         renotify: Boolean(data.tag),
+        requireInteraction: liveNotice,
+        vibrate: liveNotice ? [400, 150, 400, 150, 700] : undefined,
         data: { url }
     }));
 });
@@ -86,7 +93,7 @@ self.addEventListener("notificationclick", (event) => {
     })());
 });
 
-// Beim Abmelden loescht die Seite die gemerkten API-Daten (koennen persoenlich sein)
+// Beim Abmelden loescht die Seite die gemerkten API-Daten (können persoenlich sein)
 self.addEventListener("message", (event) => {
     if (event.data?.type === "clear-user-data") {
         event.waitUntil(caches.delete(API_CACHE));
@@ -207,7 +214,7 @@ function offlinePage() {
     const html = `<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Motograph – offline</title>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1120;color:#e2e8f0;font-family:"Segoe UI",Arial,sans-serif;text-align:center;padding:1rem}
-a{color:#7dd3fc}</style></head><body><main><h1>📡 Kein Netz</h1>
+a{color:#fb923c}</style></head><body><main><h1>📡 Kein Netz</h1>
 <p>Diese Seite war noch nicht offline gespeichert.<br>Seiten, die du schon einmal geöffnet hast, gehen auch ohne Netz.</p>
 <p><a href="/app/map.html">Zur Karte</a> · <a href="/app/routes.html">Zu den Routen</a></p></main></body></html>`;
     return new Response(html, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } });

@@ -60,9 +60,42 @@ public class LiveRideService {
      */
     public record SuggestionView(String type, String name, double lat, double lng, Double km, double aheadKm) {}
 
+    /**
+     * Durchsage des Organisators ("Naechste Raststaette Halt", "Achtung Unfall - LANGSAM" ...), erscheint bei
+     * allen als Popup. level: info, warn, danger. acks = wer "Verstanden" gedrueckt hat.
+     */
+    public record NoticeView(long id, String kind, String icon, String title, String text, String level,
+                             String from, long at, List<Long> acks) {}
+
     public record Snapshot(String type, long serverTime, Long rideId, boolean hasRoute, double routeKm,
                            Long organizerId, RallyView rally, SuggestionView suggestion,
-                           List<RiderView> riders) {}
+                           List<RiderView> riders, NoticeView notice) {}
+
+    /** Vorgefertigte Durchsagen; "custom" = nur Freitext */
+    record NoticeType(String icon, String title, String level) {}
+
+    static final Map<String, NoticeType> NOTICE_TYPES = Map.of(
+            "rest", new NoticeType("☕", "Nächste Raststätte: Halt", "info"),
+            "fuel", new NoticeType("⛽", "Nächste Tankstelle: Tankstopp", "info"),
+            "pause", new NoticeType("🅿", "Nächster Parkplatz: kurze Pause", "info"),
+            "regroup", new NoticeType("🔁", "Gruppe sammeln – bitte aufschließen", "info"),
+            "slow", new NoticeType("🐢", "Tempo raus – langsamer fahren", "warn"),
+            "accident", new NoticeType("🚨", "Achtung Unfall – LANGSAM!", "danger"),
+            "danger", new NoticeType("⚠", "Gefahrenstelle – Vorsicht!", "danger"),
+            "stop", new NoticeType("🛑", "Sofort sicher anhalten!", "danger"),
+            "custom", new NoticeType("📢", "Durchsage", "info"));
+
+    /** Durchsage: so lang darf der Zusatztext sein */
+    static final int MAX_NOTICE_TEXT = 140;
+    /** So lange bleibt eine Durchsage aktiv (neu Verbundene sehen sie noch) */
+    static final long NOTICE_TTL_MS = 15 * 60_000;
+    /** Schutz vor versehentlichem Mehrfach-Tippen */
+    static final long NOTICE_MIN_INTERVAL_MS = 2_000;
+    /** Wer innerhalb dieser Zeit eine Position geschickt hat, hat die Live-Karte offen -> kein Push noetig */
+    static final long PUSH_SKIP_ACTIVE_MS = 30_000;
+
+    /** Durchsage-Zustand (Zugriff nur synchronisiert ueber die Gruppe) */
+    record Notice(long id, String kind, String text, String from, long at, Set<Long> acks) {}
 
     /** Sammelpunkt-Zustand (Zugriff nur synchronisiert ueber die Gruppe) */
     record Rally(double lat, double lng, String label, String setBy, long setAt, Double km, Double offKm) {}
@@ -96,6 +129,7 @@ public class LiveRideService {
         final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
         long lastActivity = System.currentTimeMillis();
         Rally rally;
+        Notice notice;
         /** Sichere Halte entlang der Route (Overpass, einmal pro Route geladen); null = noch nicht geladen */
         List<PoiService.Poi> routePois;
         boolean routePoisLoading;
@@ -135,13 +169,17 @@ public class LiveRideService {
     private final RideRepository rideRepository;
     private final RideParticipantRepository participantRepository;
     private final PoiService poiService;
+    private final PushService pushService;
     private final ObjectMapper mapper = new ObjectMapper();
     private final java.util.concurrent.ExecutorService poiLoader = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+    private final java.util.concurrent.atomic.AtomicLong noticeIds = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
 
-    public LiveRideService(RideRepository rideRepository, RideParticipantRepository participantRepository, PoiService poiService) {
+    public LiveRideService(RideRepository rideRepository, RideParticipantRepository participantRepository,
+                           PoiService poiService, PushService pushService) {
         this.rideRepository = rideRepository;
         this.participantRepository = participantRepository;
         this.poiService = poiService;
+        this.pushService = pushService;
     }
 
     /** Mitmachen darf, wer die Ausfahrt angelegt oder zu-/vielleicht zugesagt hat. */
@@ -246,6 +284,101 @@ public class LiveRideService {
         return true;
     }
 
+    // ---------- Durchsagen des Organisators ----------
+
+    /**
+     * Durchsage an die ganze Gruppe. Nur der Organisator darf das. Wer die Live-Karte gerade nicht offen hat,
+     * bekommt sie zusaetzlich als Push-Meldung.
+     *
+     * @return die Durchsage oder null, wenn der Fahrer das nicht darf bzw. die Eingabe ungueltig ist
+     */
+    public NoticeView sendNotice(Long rideId, Long userId, String kind, String text) {
+        NoticeType type = kind == null ? null : NOTICE_TYPES.get(kind);
+        if (type == null) return null;
+        Group group = groups.get(rideId);
+        if (group == null || !Objects.equals(group.organizerId, userId)) return null;
+
+        String clean = text == null ? "" : text.strip().replaceAll("\\s+", " ");
+        if (clean.length() > MAX_NOTICE_TEXT) clean = clean.substring(0, MAX_NOTICE_TEXT);
+        if ("custom".equals(kind) && clean.isEmpty()) return null;
+
+        NoticeView view;
+        Set<Long> activeIds = new HashSet<>();
+        synchronized (group) {
+            long now = System.currentTimeMillis();
+            if (group.notice != null && now - group.notice.at() < NOTICE_MIN_INTERVAL_MS) return null;
+            Rider sender = group.riders.get(userId);
+            Set<Long> acks = new LinkedHashSet<>();
+            acks.add(userId); // der Organisator hat sie ja selbst geschickt
+            group.notice = new Notice(noticeIds.incrementAndGet(), kind, clean.isEmpty() ? null : clean,
+                    sender != null ? sender.username : null, now, acks);
+            group.lastActivity = now;
+            view = noticeView(group.notice);
+            for (Rider r : group.riders.values()) {
+                if (r.connections > 0 && now - r.updatedAt <= PUSH_SKIP_ACTIVE_MS) activeIds.add(r.userId);
+            }
+        }
+        broadcast(group);
+        pushNotice(rideId, userId, activeIds, view);
+        return view;
+    }
+
+    /** Fahrer hat die Durchsage gelesen ("Verstanden") */
+    public boolean ackNotice(Long rideId, Long userId, long noticeId) {
+        Group group = groups.get(rideId);
+        if (group == null) return false;
+        synchronized (group) {
+            Notice notice = group.notice;
+            if (notice == null || notice.id() != noticeId || !group.riders.containsKey(userId)) return false;
+            if (!notice.acks().add(userId)) return true;
+        }
+        broadcast(group);
+        return true;
+    }
+
+    public boolean clearNotice(Long rideId, Long userId) {
+        Group group = groups.get(rideId);
+        if (group == null || !Objects.equals(group.organizerId, userId)) return false;
+        synchronized (group) {
+            group.notice = null;
+        }
+        broadcast(group);
+        return true;
+    }
+
+    static NoticeView noticeView(Notice notice) {
+        NoticeType type = NOTICE_TYPES.get(notice.kind());
+        boolean custom = "custom".equals(notice.kind());
+        return new NoticeView(notice.id(), notice.kind(), type.icon(),
+                custom ? notice.text() : type.title(), custom ? null : notice.text(),
+                type.level(), notice.from(), notice.at(), List.copyOf(notice.acks()));
+    }
+
+    /** Push an alle, die mitfahren, aber die Live-Karte gerade nicht im Vordergrund haben */
+    private void pushNotice(Long rideId, Long senderId, Set<Long> activeIds, NoticeView notice) {
+        poiLoader.submit(() -> {
+            try {
+                Set<Long> recipients = new LinkedHashSet<>();
+                Long organizerId = loadOrganizer(rideId);
+                if (organizerId != null) recipients.add(organizerId);
+                participantRepository.findByRideIdOrderByUpdatedAtAsc(rideId).stream()
+                        .filter(p -> p.getStatus() == Status.YES || p.getStatus() == Status.MAYBE)
+                        .forEach(p -> recipients.add(p.getUser().getId()));
+                recipients.remove(senderId);
+                recipients.removeAll(activeIds);
+                if (recipients.isEmpty()) return;
+
+                String body = notice.text() != null ? notice.text() : "";
+                if (notice.from() != null) body = body.isEmpty() ? "von " + notice.from() : body + " – " + notice.from();
+                pushService.sendToUsers(recipients, new PushService.Message(
+                        notice.icon() + " " + notice.title(), body,
+                        "/app/live.html?ride=" + rideId, "live-notice-" + rideId), true);
+            } catch (Exception e) {
+                log.info("Durchsage-Push fuer Ausfahrt {} fehlgeschlagen: {}", rideId, e.getMessage());
+            }
+        });
+    }
+
     /** Route der Ausfahrt wurde geaendert: neue Strecke verwenden, Fortschritt neu bestimmen. */
     public void routeChanged(Long rideId) {
         Group group = groups.get(rideId);
@@ -281,7 +414,7 @@ public class LiveRideService {
         if (group == null) return;
         for (WebSocketSession session : group.sessions) {
             try {
-                session.close(CloseStatus.NORMAL.withReason("Ausfahrt geloescht"));
+                session.close(CloseStatus.NORMAL.withReason("Ausfahrt gelöscht"));
             } catch (IOException ignored) {
                 // Verbindung ist ohnehin weg
             }
@@ -306,9 +439,11 @@ public class LiveRideService {
                     r.offKm() != null && r.offKm() <= OFF_ROUTE_KM ? r.km() : null);
             SuggestionView suggestion = r == null && riders.stream().anyMatch(v -> "dropped".equals(v.status()))
                     ? suggestStop(group, riders) : null;
+            if (group.notice != null && now - group.notice.at() > NOTICE_TTL_MS) group.notice = null;
+            NoticeView notice = group.notice == null ? null : noticeView(group.notice);
             Snapshot snapshot = new Snapshot("riders", now, group.rideId, group.hasRoute(),
                     group.hasRoute() ? group.lineKm[group.lineKm.length - 1] : 0,
-                    group.organizerId, rally, suggestion, riders);
+                    group.organizerId, rally, suggestion, riders, notice);
             try {
                 json = mapper.writeValueAsString(snapshot);
             } catch (IOException e) {

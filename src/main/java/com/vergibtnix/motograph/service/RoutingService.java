@@ -79,7 +79,7 @@ public class RoutingService {
 
     public RoutingResult calculate(List<GeoPoint> points, RoutingOptions options) {
         if (points == null || points.size() < 2) {
-            throw new IllegalArgumentException("Mindestens Start und Ziel werden benoetigt.");
+            throw new IllegalArgumentException("Mindestens Start und Ziel werden benötigt.");
         }
 
         // OSRM kann (zumindest der oeffentliche Server) nichts ausschliessen, Valhalla schon

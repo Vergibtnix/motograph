@@ -1,6 +1,6 @@
 // ===================== Routen-Galerie (gallery.html, auch ohne Anmeldung) =====================
 // Bewusst ohne app.js (wie share.js): das wuerde ohne Login staendig neu laden.
-// Angemeldete Fahrer koennen hier zusaetzlich bewerten.
+// Angemeldete Fahrer können hier zusaetzlich bewerten.
 
 (function () {
     const $ = (id) => document.getElementById(id);
@@ -59,9 +59,17 @@
             if (!response.ok) return;
             const me = await response.json();
             gallery.loggedIn = true;
+            // Angemeldet: volle Navigation statt Anmelden/Registrieren
+            const tabs = document.querySelector(".topbar-tabs");
+            if (tabs) tabs.hidden = false;
+            const badge = el("span", "badge", me.username);
+            badge.dataset.initial = (me.username || "?").charAt(0);
             const link = $("gallery-app-link");
-            link.textContent = `← Zur App (${me.username})`;
+            link.textContent = "Meine Routen";
             link.href = "/app/routes.html";
+            link.classList.add("primary");
+            $("gallery-register")?.remove();
+            link.before(badge);
         } catch {
             // nicht angemeldet: Galerie nur lesend
         }
@@ -265,7 +273,7 @@
             doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false
         });
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, crossOrigin: true }).addTo(map);
-        const line = L.polyline(latlngs, { color: "#2563eb", weight: 4, opacity: 0.95 }).addTo(map);
+        const line = L.polyline(latlngs, { color: "#f97316", weight: 4, opacity: 0.95 }).addTo(map);
         const flag = (cls, symbol) => L.divIcon({ className: "", html: `<div class="card-flag ${cls}">${symbol}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
         L.marker(latlngs[0], { icon: flag("start", ""), interactive: false }).addTo(map);
         L.marker(latlngs[latlngs.length - 1], { icon: flag("end", "⚑"), interactive: false }).addTo(map);

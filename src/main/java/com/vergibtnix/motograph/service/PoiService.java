@@ -88,7 +88,7 @@ public class PoiService {
     /** geometry = GeoJSON-Koordinaten [lng, lat] */
     public PoiResult alongRoute(List<List<Double>> geometry) {
         if (geometry == null || geometry.size() < 2) {
-            throw new IllegalArgumentException("Es wird eine berechnete Strecke benoetigt.");
+            throw new IllegalArgumentException("Es wird eine berechnete Strecke benötigt.");
         }
 
         double[] cumulative = cumulativeKm(geometry);
@@ -122,10 +122,10 @@ public class PoiService {
     /** Tankstellen und Raststaetten im Kartenausschnitt (ohne Route). */
     public PoiResult inArea(double south, double west, double north, double east) {
         if (north <= south || east <= west) {
-            throw new IllegalArgumentException("Ungueltiger Kartenausschnitt.");
+            throw new IllegalArgumentException("Ungültiger Kartenausschnitt.");
         }
         if (north - south > MAX_AREA_DEG || east - west > MAX_AREA_DEG) {
-            throw new IllegalArgumentException("Kartenausschnitt zu gross, bitte naeher heranzoomen.");
+            throw new IllegalArgumentException("Kartenausschnitt zu groß, bitte näher heranzoomen.");
         }
 
         String bbox = String.format(Locale.ROOT, "(%.5f,%.5f,%.5f,%.5f)", south, west, north, east);
@@ -196,14 +196,14 @@ public class PoiService {
                 } catch (Exception e) {
                     Throwable cause = e;
                     while (cause.getCause() != null) cause = cause.getCause();
-                    log.info("Overpass {} nicht verfuegbar: {}", endpoint, cause.toString());
+                    log.info("Overpass {} nicht verfügbar: {}", endpoint, cause.toString());
                     break;
                 }
             }
         }
 
         outageUntil = System.currentTimeMillis() + OUTAGE_PAUSE_MS;
-        log.warn("Kein Overpass-Server erreichbar, naechster Versuch fruehestens in {} s.", OUTAGE_PAUSE_MS / 1000);
+        log.warn("Kein Overpass-Server erreichbar, nächster Versuch frühestens in {} s.", OUTAGE_PAUSE_MS / 1000);
         return null;
     }
 

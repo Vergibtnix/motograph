@@ -91,7 +91,7 @@ public class MapPresenceService {
         Set<Long> allowed = new HashSet<>();
         if (request.allowedUserIds() != null) {
             if (request.allowedUserIds().size() > MAX_ALLOWED) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Zu viele Fahrer ausgewaehlt.");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Zu viele Fahrer ausgewählt.");
             }
             // nur echte, andere Fahrer
             Set<Long> wanted = request.allowedUserIds().stream().filter(Objects::nonNull)
@@ -99,7 +99,7 @@ public class MapPresenceService {
             userRepository.findAllById(wanted).forEach(u -> allowed.add(u.getId()));
         }
         if (Boolean.TRUE.equals(request.sharing()) && visibility == Visibility.SELECTED && allowed.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bitte mindestens einen Fahrer auswaehlen, der dich sehen darf.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bitte mindestens einen Fahrer auswählen, der dich sehen darf.");
         }
 
         MapPresenceSettings settings = settingsRepository.findById(me.getId()).orElseGet(() -> new MapPresenceSettings(me.getId()));
@@ -131,7 +131,7 @@ public class MapPresenceService {
     public boolean report(PositionRequest p) {
         if (p == null || p.lat() == null || p.lng() == null || !Double.isFinite(p.lat()) || !Double.isFinite(p.lng())
                 || Math.abs(p.lat()) > 90 || Math.abs(p.lng()) > 180) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ungueltige Position.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ungültige Position.");
         }
         User me = currentUserService.getCurrentUser();
         if (!rule(me.getId()).sharing()) {

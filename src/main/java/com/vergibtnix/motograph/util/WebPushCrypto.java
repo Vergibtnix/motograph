@@ -36,7 +36,7 @@ public final class WebPushCrypto {
             generator.initialize(new ECGenParameterSpec("secp256r1"), RANDOM);
             return generator.generateKeyPair();
         } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("P-256 wird nicht unterstuetzt", e);
+            throw new IllegalStateException("P-256 wird nicht unterstützt", e);
         }
     }
 
@@ -50,7 +50,7 @@ public final class WebPushCrypto {
     }
 
     public static ECPublicKey publicKeyFromRaw(byte[] raw) throws GeneralSecurityException {
-        if (raw.length != 65 || raw[0] != 0x04) throw new InvalidKeyException("Kein unkomprimierter P-256-Schluessel");
+        if (raw.length != 65 || raw[0] != 0x04) throw new InvalidKeyException("Kein unkomprimierter P-256-Schlüssel");
         ECPoint point = new ECPoint(new BigInteger(1, Arrays.copyOfRange(raw, 1, 33)), new BigInteger(1, Arrays.copyOfRange(raw, 33, 65)));
         return (ECPublicKey) KeyFactory.getInstance("EC").generatePublic(new ECPublicKeySpec(point, P256));
     }
@@ -77,7 +77,7 @@ public final class WebPushCrypto {
     /** Mit festem Schluessel und Salt (fuer Tests mit den Werten aus RFC 8291, Anhang A) */
     static byte[] encrypt(byte[] payload, byte[] uaPublic, byte[] authSecret, KeyPair serverKeys, byte[] salt)
             throws GeneralSecurityException {
-        if (payload.length > RECORD_SIZE - 17 - 86) throw new IllegalArgumentException("Nachricht zu lang fuer Web Push");
+        if (payload.length > RECORD_SIZE - 17 - 86) throw new IllegalArgumentException("Nachricht zu lang für Web Push");
 
         byte[] asPublic = rawPublicKey((ECPublicKey) serverKeys.getPublic());
 
@@ -178,7 +178,7 @@ public final class WebPushCrypto {
             parameters.init(new ECGenParameterSpec("secp256r1"));
             return parameters.getParameterSpec(ECParameterSpec.class);
         } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("P-256 wird nicht unterstuetzt", e);
+            throw new IllegalStateException("P-256 wird nicht unterstützt", e);
         }
     }
 }

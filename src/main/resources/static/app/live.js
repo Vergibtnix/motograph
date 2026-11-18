@@ -16,24 +16,36 @@ const group = {
     follow: false,
     fitted: false,
     snapshot: null,
-    dropped: new Set(), // wer schon als abgehaengt gemeldet wurde
+    dropped: new Set(), // wer schon als abgehängt gemeldet wurde
     sim: null,
     wakeLock: null,
     geometry: [],
     isGuide: false,       // Tourguide = wer die Ausfahrt angelegt hat, darf den Sammelpunkt setzen
     rallyMarker: null,
     rallySetAt: null,     // erkennen, wann ein neuer Sammelpunkt kommt
-    picking: false,       // "Punkt wählen": naechster Klick auf die Karte setzt den Sammelpunkt
+    picking: false,       // "Punkt wählen": nächster Klick auf die Karte setzt den Sammelpunkt
     suggestionMarker: null,
     suggestion: null,
-    toastTimer: null
+    toastTimer: null,
+    notice: null,         // aktuelle Durchsage aus dem letzten Snapshot
+    noticeShownId: null,  // welche Durchsage gerade als Popup offen ist
+    noticeAcked: new Set(), // hier schon bestätigt (Server weiß es evtl. noch nicht)
+    noticeSeen: new Set(),  // schon gemeldet (Ton/Vibration nur einmal)
+    audio: null
+};
+
+const NOTICE_SPEAK_KEY = "motograph.live.speak";
+const NOTICE_VIBRATE = {
+    info: [200, 100, 200],
+    warn: [300, 120, 300, 120, 300],
+    danger: [600, 150, 600, 150, 600, 150, 900]
 };
 
 const STOP_ICONS = { fuel: "⛽", services: "☕", rest_area: "🅿" };
 const STOP_TEXT = { fuel: "Tankstelle", services: "Raststätte", rest_area: "Rastplatz" };
 
-const GROUP_SEND_MS = 3000;     // hoechstens alle 3 s senden ...
-const GROUP_SEND_MOVE_KM = 0.025; // ... ausser man ist > 25 m weiter
+const GROUP_SEND_MS = 3000;     // höchstens alle 3 s senden ...
+const GROUP_SEND_MOVE_KM = 0.025; // ... außer man ist > 25 m weiter
 
 const RIDER_STATUS = {
     lead: { text: "vorne", order: 0 },
@@ -89,7 +101,7 @@ function connectGroup() {
 
     socket.addEventListener("close", (event) => {
         if (group.socket !== socket || group.closedByUs) return;
-        if (event.reason === "Ausfahrt geloescht") {
+        if (event.reason === "Ausfahrt gelöscht") {
             setConnection("closed", "Die Ausfahrt wurde gelöscht.");
             return;
         }
@@ -179,7 +191,7 @@ function renderShareButton() {
     button.classList.toggle("active", Boolean(sharing));
 }
 
-/** live.html?ride=1&sim: faehrt die Route mit ~70 km/h ab (zum Testen am PC) */
+/** live.html?ride=1&sim: fährt die Route mit ~70 km/h ab (zum Testen am PC) */
 function startSimulation() {
     if (group.geometry.length < 2) {
         setStatus("Simulation braucht eine Route an der Ausfahrt.", "error");
@@ -337,7 +349,7 @@ function renderRally(snapshot) {
         if (group.rallySetAt !== null) showToast("Sammelpunkt aufgehoben – weiterfahren.");
         group.rallySetAt = null;
         byId("rally-info").textContent = group.isGuide
-            ? "Kein Sammelpunkt. Als Tourguide kannst du einen setzen, alle sehen ihn mit Ankunftszeit."
+            ? "Kein Sammelpunkt. Als Organisator kannst du einen setzen, alle sehen ihn mit Ankunftszeit."
             : "Kein Sammelpunkt gesetzt.";
     }
     byId("rally-clear").hidden = !rally;
@@ -377,6 +389,192 @@ function useSuggestion() {
     if (!s) return;
     const kind = STOP_TEXT[s.type] || "Halt";
     sendRally(s.lat, s.lng, s.name ? `${kind} ${s.name}` : kind);
+}
+
+// ---------- Durchsagen (Organisator -> alle) ----------
+
+function speakEnabled() {
+    try {
+        return window.localStorage.getItem(NOTICE_SPEAK_KEY) !== "off";
+    } catch {
+        return true;
+    }
+}
+
+function setSpeakEnabled(on) {
+    try {
+        window.localStorage.setItem(NOTICE_SPEAK_KEY, on ? "on" : "off");
+    } catch {
+        // dann eben nur für diese Sitzung
+    }
+}
+
+/** Audio darf erst nach einer Berührung starten – daher beim ersten Tippen vorbereiten */
+function unlockAudio() {
+    if (group.audio || !(window.AudioContext || window.webkitAudioContext)) return;
+    try {
+        group.audio = new (window.AudioContext || window.webkitAudioContext)();
+    } catch {
+        group.audio = null;
+    }
+}
+
+function beep(level) {
+    const ctx = group.audio;
+    if (!ctx) return;
+    ctx.resume?.().catch(() => {});
+    const count = level === "danger" ? 4 : level === "warn" ? 3 : 2;
+    const freq = level === "danger" ? 980 : level === "warn" ? 820 : 660;
+    for (let i = 0; i < count; i++) {
+        const start = ctx.currentTime + i * 0.28;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = level === "danger" ? "square" : "sine";
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.35, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.22);
+    }
+}
+
+function speak(notice) {
+    if (!speakEnabled() || !("speechSynthesis" in window)) return;
+    try {
+        window.speechSynthesis.cancel();
+        const text = [notice.title, notice.text].filter(Boolean).join(". ").replace(/[–—]/g, ",");
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = "de-DE";
+        utterance.rate = 1.0;
+        window.speechSynthesis.speak(utterance);
+    } catch {
+        // Vorlesen ist nur ein Extra
+    }
+}
+
+function sendNotice(kind, text) {
+    if (group.socket?.readyState !== WebSocket.OPEN) {
+        setStatus("Keine Verbindung – Durchsage nicht gesendet.", "error");
+        return false;
+    }
+    group.socket.send(JSON.stringify({ type: "notice", kind, text: text || null }));
+    setStatus("Durchsage gesendet.", "ok");
+    return true;
+}
+
+function onNoticeButton(event) {
+    const button = event.target instanceof Element ? event.target.closest("[data-notice]") : null;
+    if (!button) return;
+    const input = byId("notice-text");
+    if (sendNotice(button.dataset.notice, input.value.trim())) input.value = "";
+}
+
+function onNoticeForm(event) {
+    event.preventDefault();
+    const input = byId("notice-text");
+    const text = input.value.trim();
+    if (!text) {
+        setStatus("Erst einen Text eingeben – oder oben eine fertige Durchsage antippen.", "error");
+        input.focus();
+        return;
+    }
+    if (sendNotice("custom", text)) input.value = "";
+}
+
+function ackNotice() {
+    const notice = group.notice;
+    if (notice) {
+        group.noticeAcked.add(notice.id);
+        if (group.socket?.readyState === WebSocket.OPEN) {
+            group.socket.send(JSON.stringify({ type: "notice-ack", id: notice.id }));
+        }
+    }
+    window.speechSynthesis?.cancel?.();
+    hideNoticeOverlay();
+}
+
+function hideNoticeOverlay() {
+    byId("notice-overlay").hidden = true;
+    group.noticeShownId = null;
+}
+
+function fillNoticeCard(notice, snapshot) {
+    const card = byId("notice-card");
+    card.dataset.level = notice.level;
+    byId("notice-icon").textContent = notice.icon;
+    byId("notice-title").textContent = notice.title;
+    const text = byId("notice-text-out");
+    text.textContent = notice.text || "";
+    text.hidden = !notice.text;
+    byId("notice-meta").textContent = [notice.from ? `von ${notice.from}` : null, ago(snapshot.serverTime - notice.at)]
+        .filter(Boolean).join(" · ");
+}
+
+function renderNotice(snapshot) {
+    const notice = snapshot.notice || null;
+    group.notice = notice;
+    if (group.isGuide) renderNoticeStatus(snapshot);
+
+    const overlay = byId("notice-overlay");
+    if (!notice) {
+        if (!overlay.hidden) hideNoticeOverlay();
+        return;
+    }
+
+    const acked = group.noticeAcked.has(notice.id) || notice.acks.includes(group.meId);
+    if (acked) {
+        if (group.noticeShownId === notice.id) hideNoticeOverlay();
+        return;
+    }
+
+    fillNoticeCard(notice, snapshot);
+    if (group.noticeShownId !== notice.id) {
+        group.noticeShownId = notice.id;
+        overlay.hidden = false;
+        byId("notice-ok").focus({ preventScroll: true });
+    }
+    // Ton/Vibration/Vorlesen nur einmal pro Durchsage (Snapshots kommen alle paar Sekunden)
+    if (!group.noticeSeen.has(notice.id)) {
+        group.noticeSeen.add(notice.id);
+        navigator.vibrate?.(NOTICE_VIBRATE[notice.level] || NOTICE_VIBRATE.info);
+        beep(notice.level);
+        speak(notice);
+    }
+}
+
+/** Organisator: was zuletzt durchgesagt wurde und wer es gelesen hat */
+function renderNoticeStatus(snapshot) {
+    const box = byId("notice-status");
+    const notice = snapshot.notice;
+    if (!notice) {
+        box.hidden = true;
+        box.textContent = "";
+        return;
+    }
+    const others = snapshot.riders.filter((r) => r.userId !== group.meId && r.online);
+    const read = others.filter((r) => notice.acks.includes(r.userId));
+    const missing = others.filter((r) => !notice.acks.includes(r.userId));
+
+    box.innerHTML = "";
+    const line = document.createElement("span");
+    line.textContent = `${notice.icon} „${notice.title}${notice.text ? ` – ${notice.text}` : ""}“ · ${ago(snapshot.serverTime - notice.at)}`;
+    const acks = document.createElement("span");
+    acks.className = "notice-box__acks";
+    acks.textContent = others.length
+        ? `✓ ${read.length}/${others.length} gelesen${missing.length ? ` · fehlt: ${missing.map((r) => r.username).join(", ")}` : ""}`
+        : "Gerade ist sonst niemand online – wer mitfährt, bekommt eine Push-Meldung.";
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "action-danger";
+    clear.textContent = "Beenden";
+    clear.title = "Durchsage bei allen ausblenden";
+    clear.addEventListener("click", () => {
+        if (group.socket?.readyState === WebSocket.OPEN) group.socket.send(JSON.stringify({ type: "notice-clear" }));
+    });
+    box.append(line, acks, clear);
+    box.hidden = false;
 }
 
 function renderGroup(snapshot) {
@@ -421,7 +619,8 @@ function renderGroup(snapshot) {
         item.innerHTML = `<span class="live-rider__avatar"></span><div><strong></strong><span class="live-rider__detail"></span></div><span class="live-rider__badge"></span>`;
         item.querySelector(".live-rider__avatar").textContent = initials(rider.username);
         item.querySelector(".live-rider__avatar").style.setProperty("--hue", avatarHue(rider.username || "?"));
-        item.querySelector("strong").textContent = rider.userId === group.meId ? `${rider.username} (du)` : rider.username;
+        const orga = rider.userId === snapshot.organizerId ? " · Organisator" : "";
+        item.querySelector("strong").textContent = `${rider.username}${rider.userId === group.meId ? " (du)" : ""}${orga}`;
         item.querySelector(".live-rider__detail").textContent = riderDetail(rider, snapshot);
         item.querySelector(".live-rider__badge").textContent = RIDER_STATUS[rider.status]?.text || rider.status;
         if (rider.lat != null) {
@@ -433,6 +632,7 @@ function renderGroup(snapshot) {
 
     alertDropped(riders, snapshot);
     renderRally(snapshot);
+    renderNotice(snapshot);
 
     if (!group.fitted && riders.some((r) => r.lat != null)) {
         group.fitted = true;
@@ -440,7 +640,7 @@ function renderGroup(snapshot) {
     }
 }
 
-/** Neu abgehaengte Fahrer einmal deutlich melden (Banner + Vibration) */
+/** Neu abgehängte Fahrer einmal deutlich melden (Banner + Vibration) */
 function alertDropped(riders, snapshot) {
     const nowDropped = riders.filter((r) => r.status === "dropped" && r.userId !== group.meId);
     const fresh = nowDropped.filter((r) => !group.dropped.has(r.userId));
@@ -507,7 +707,7 @@ function drawRide(ride) {
         navigate.hidden = false;
     }
     if (group.geometry.length) {
-        L.polyline(group.geometry.map(([lng, lat]) => [lat, lng]), { color: "#0ea5e9", weight: 5, opacity: 0.8 }).addTo(group.map);
+        L.polyline(group.geometry.map(([lng, lat]) => [lat, lng]), { color: "#f97316", weight: 5, opacity: 0.8 }).addTo(group.map);
     }
     if (ride.meetingLat != null) {
         L.marker([ride.meetingLat, ride.meetingLng], {
@@ -523,6 +723,10 @@ async function initLive() {
     group.rideId = Number(new URLSearchParams(window.location.search).get("ride"));
     if (!group.rideId) {
         setConnection("closed", "Keine Ausfahrt angegeben.");
+        showLiveEmpty({
+            title: "Keine Ausfahrt gewählt",
+            text: "Die Live-Karte gehört immer zu einer Ausfahrt. Öffne sie über „Live-Karte“ bei einer Ausfahrt, zu der du zugesagt hast."
+        });
         return;
     }
 
@@ -543,6 +747,14 @@ async function initLive() {
         if (group.socket?.readyState === WebSocket.OPEN) group.socket.send(JSON.stringify({ type: "rally-clear" }));
     });
     byId("rally-suggestion-use").addEventListener("click", useSuggestion);
+    byId("notice-buttons").addEventListener("click", onNoticeButton);
+    byId("notice-form").addEventListener("submit", onNoticeForm);
+    byId("notice-ok").addEventListener("click", ackNotice);
+    const speakBox = byId("notice-speak");
+    speakBox.checked = speakEnabled();
+    speakBox.addEventListener("change", () => setSpeakEnabled(speakBox.checked));
+    // Ton erst nach einer Berührung erlaubt (Browser-Regel)
+    document.addEventListener("pointerdown", unlockAudio, { once: true });
     window.addEventListener("beforeunload", () => {
         group.closedByUs = true;
         group.socket?.close();
@@ -558,6 +770,12 @@ async function initLive() {
         group.ride = ride;
         group.isGuide = Boolean(ride.mine);
         byId("rally-guide").hidden = !group.isGuide;
+        byId("notice-box").hidden = !group.isGuide;
+        const role = byId("live-role");
+        role.textContent = group.isGuide
+            ? "🧭 Du bist Organisator: Sammelpunkt setzen und Durchsagen an alle schicken."
+            : `🧭 Organisator: ${ride.organizer.username} – Durchsagen erscheinen hier als Popup.`;
+        role.hidden = false;
         drawRide(ride);
 
         if (!ride.mine && ride.myStatus !== "YES" && ride.myStatus !== "MAYBE") {
@@ -569,7 +787,27 @@ async function initLive() {
     } catch (error) {
         setConnection("closed", "Ausfahrt nicht gefunden.");
         setStatus(error.message, "error");
+        showLiveEmpty({
+            title: "Ausfahrt nicht gefunden",
+            text: "Vielleicht wurde sie gelöscht oder der Link ist unvollständig."
+        });
     }
+}
+
+/** Overlay statt leerer Karte, wenn es nichts anzuzeigen gibt */
+function showLiveEmpty({ title, text }) {
+    const host = document.querySelector(".map-fullscreen");
+    if (!host || host.querySelector(".map-empty")) return;
+    const overlay = document.createElement("div");
+    overlay.className = "map-empty";
+    overlay.innerHTML = emptyStateHtml({
+        icon: "flag",
+        title,
+        text,
+        actions: [{ label: "Zu den Ausfahrten", href: "/app/rides.html" }]
+    });
+    host.appendChild(overlay);
+    byId("map-panel")?.setAttribute("hidden", "");
 }
 
 initLive();

@@ -74,7 +74,7 @@ public class RideCommentService {
                 .filter(c -> Objects.equals(c.getRide().getId(), ride.getId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Kommentar nicht gefunden."));
         if (!mayDelete(comment, ride, me)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Nur eigene Kommentare (oder in der eigenen Ausfahrt) loeschbar.");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Nur eigene Kommentare (oder in der eigenen Ausfahrt) löschbar.");
         }
         commentRepository.delete(comment);
     }

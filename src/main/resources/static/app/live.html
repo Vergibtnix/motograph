@@ -4,33 +4,34 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="manifest" href="/app/manifest.webmanifest">
-    <meta name="theme-color" content="#111827">
+    <meta name="theme-color" content="#070b14">
     <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
     <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Motograph">
-    <title>Motograph – Live-Karte</title>
+    <title>Live-Karte · Motograph</title>
+    <link rel="preload" href="/app/assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/app/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/app/styles.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
     <link rel="stylesheet" href="/app/mobile.css">
+    <link rel="stylesheet" href="/app/ui.css">
 </head>
 <body data-page="live" class="page-map">
 <header class="topbar">
-    <div class="brand">
-        <span class="brand-dot" aria-hidden="true"></span>
-        <div>
-            <h1>Motograph</h1>
-            <p class="subtitle">Dein lokales Cockpit fuer Motorradtouren</p>
-        </div>
-    </div>
+    <a class="brand" href="/" aria-label="Motograph – Startseite">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="mg-logo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#ef4444"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+        <span class="brand-name">Moto<em>graph</em></span>
+    </a>
     <nav class="topbar-tabs" aria-label="Hauptnavigation">
         <a class="topbar-tab" href="/app/index.html" data-page="dashboard">Dashboard</a>
         <a class="topbar-tab" href="/app/map.html" data-page="map">Karte</a>
         <a class="topbar-tab" href="/app/routes.html" data-page="routes">Routen</a>
-        <a class="topbar-tab active" href="/app/rides.html" data-page="rides">Ausfahrten</a>
-        <a class="topbar-tab" href="/app/users.html" data-page="users">Benutzer</a>
+        <a class="topbar-tab active" href="/app/rides.html" data-page="rides" aria-current="page">Ausfahrten</a>
+        <a class="topbar-tab" href="/app/gallery.html" data-page="gallery">Galerie</a>
+        <a class="topbar-tab" href="/app/users.html" data-page="users">Fahrer</a>
     </nav>
     <div class="top-actions"><span class="badge">…</span></div>
 </header>
@@ -40,6 +41,18 @@
 
     <div class="live-alert" id="live-alert" role="alert" hidden></div>
     <div class="live-alert live-alert--rally" id="live-rally-toast" role="status" hidden></div>
+
+    <div class="notice-overlay" id="notice-overlay" role="alertdialog" aria-modal="true" aria-labelledby="notice-title" aria-describedby="notice-text-out" hidden>
+        <div class="notice-card" id="notice-card">
+            <p class="notice-card__kicker">Durchsage vom Organisator</p>
+            <div class="notice-card__icon" id="notice-icon" aria-hidden="true">📢</div>
+            <h2 class="notice-card__title" id="notice-title"></h2>
+            <p class="notice-card__text" id="notice-text-out"></p>
+            <p class="notice-card__meta" id="notice-meta"></p>
+            <button type="button" class="notice-card__ok" id="notice-ok">👍 Verstanden</button>
+            <label class="notice-card__speak"><input type="checkbox" id="notice-speak"> Durchsagen vorlesen (Headset)</label>
+        </div>
+    </div>
 
     <aside class="map-panel" id="map-panel">
         <div class="map-panel__head">
@@ -52,6 +65,7 @@
 
         <div class="map-panel__body" id="map-panel-body">
             <p class="live-meta" id="live-meta"></p>
+            <p class="live-role" id="live-role" hidden></p>
             <p class="live-conn" id="live-conn"><span class="live-conn__dot"></span><span id="live-conn-text">Verbinde…</span></p>
 
             <button type="button" id="live-share" class="primary live-share">📍 Meinen Standort teilen</button>
@@ -66,6 +80,25 @@
                 </div>
             </section>
 
+            <section class="notice-box" id="notice-box" aria-label="Durchsagen an die Gruppe" hidden>
+                <p class="notice-box__head"><strong>📢 Durchsage an alle</strong> <span>erscheint bei jedem als Popup</span></p>
+                <div class="notice-box__grid" id="notice-buttons">
+                    <button type="button" data-notice="rest">☕ Raststätte Halt</button>
+                    <button type="button" data-notice="fuel">⛽ Tankstopp</button>
+                    <button type="button" data-notice="pause">🅿 Kurze Pause</button>
+                    <button type="button" data-notice="regroup">🔁 Aufschließen</button>
+                    <button type="button" data-notice="slow" class="warn">🐢 Langsamer</button>
+                    <button type="button" data-notice="accident" class="danger">🚨 Unfall – LANGSAM</button>
+                    <button type="button" data-notice="danger" class="danger">⚠ Gefahrenstelle</button>
+                    <button type="button" data-notice="stop" class="danger">🛑 Sofort anhalten</button>
+                </div>
+                <form class="notice-box__form" id="notice-form">
+                    <input type="text" id="notice-text" maxlength="140" placeholder="Zusatz oder eigene Nachricht (optional)" aria-label="Text der Durchsage" autocomplete="off">
+                    <button type="submit" class="primary">Senden</button>
+                </form>
+                <p class="notice-box__status" id="notice-status" hidden></p>
+            </section>
+
             <section class="rally-suggestion" id="rally-suggestion" hidden aria-live="polite">
                 <p id="rally-suggestion-text"></p>
                 <button type="button" id="rally-suggestion-use" class="primary" hidden>🚩 Als Sammelpunkt setzen</button>
@@ -78,7 +111,7 @@
                 <button type="button" id="live-follow" aria-pressed="false">Mir folgen</button>
             </div>
 
-            <p id="global-status" class="status" role="status" aria-live="polite">Bereit.</p>
+            <p id="global-status" class="status" role="status" aria-live="polite"></p>
 
             <a href="#" id="live-navigate" class="ghost-btn" hidden>▶ Route navigieren →</a>
             <a href="/app/rides.html" class="ghost-btn">← Alle Ausfahrten</a>

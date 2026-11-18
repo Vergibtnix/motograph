@@ -16,7 +16,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * /ws/live?ride={id}: Fahrer schicken {"type":"pos","lat":..,"lng":..,"speed":..,"heading":..,"accuracy":..}
  * und bekommen bei jeder Aenderung den Stand der ganzen Gruppe (LiveRideService.Snapshot).
- * Der Tourguide kann ausserdem {"type":"rally","lat":..,"lng":..,"label":".."} bzw. {"type":"rally-clear"} schicken.
+ * Der Organisator kann ausserdem {"type":"rally","lat":..,"lng":..,"label":".."} bzw. {"type":"rally-clear"} schicken,
+ * sowie Durchsagen {"type":"notice","kind":"accident","text":".."} / {"type":"notice-clear"}.
+ * Alle bestaetigen Durchsagen mit {"type":"notice-ack","id":..}.
  * Wer mitmachen darf, prueft LiveRideHandshake schon beim Verbindungsaufbau.
  */
 @Component
@@ -64,6 +66,22 @@ public class LiveRideSocketHandler extends TextWebSocketHandler {
         }
         if ("rally-clear".equals(type)) {
             liveRideService.clearRally(rideId(session), userId(session));
+            return;
+        }
+        // Durchsagen: senden/aufheben nur der Organisator, bestaetigen alle
+        if ("notice".equals(type)) {
+            liveRideService.sendNotice(rideId(session), userId(session),
+                    json.path("kind").asText(null), json.path("text").asText(null));
+            return;
+        }
+        if ("notice-ack".equals(type)) {
+            if (json.path("id").canConvertToLong()) {
+                liveRideService.ackNotice(rideId(session), userId(session), json.get("id").asLong());
+            }
+            return;
+        }
+        if ("notice-clear".equals(type)) {
+            liveRideService.clearNotice(rideId(session), userId(session));
             return;
         }
         if (!"pos".equals(type)) return;

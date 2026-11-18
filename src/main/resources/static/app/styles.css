@@ -7,8 +7,8 @@
     --muted: #64748b;
     --card: #ffffff;
     --line: #d9e1ee;
-    --primary: #1d4ed8;
-    --primary-hover: #1e40af;
+    --primary: #c2410c;
+    --primary-hover: #9a3412;
     --danger: #b42318;
     --ok: #0f766e;
     --topbar: #111827;
@@ -101,18 +101,18 @@ body {
 }
 
 .topbar-tab:hover {
-    border-color: #93c5fd;
+    border-color: #fdba74;
     color: #fff;
 }
 
 .topbar-tab.active {
-    background: rgba(14, 165, 233, 0.22);
-    border-color: rgba(14, 165, 233, 0.85);
+    background: rgba(249, 115, 22, 0.22);
+    border-color: rgba(249, 115, 22, 0.85);
     color: #fff;
 }
 
 .ghost-btn {
-    color: #dbeafe;
+    color: #ffedd5;
     text-decoration: none;
     border: 1px solid rgba(148, 163, 184, 0.5);
     border-radius: 999px;
@@ -121,14 +121,14 @@ body {
 }
 
 .ghost-btn:hover {
-    border-color: #93c5fd;
-    color: #eff6ff;
+    border-color: #fdba74;
+    color: #fff7ed;
 }
 
 .badge {
-    background: rgba(14, 165, 233, 0.2);
-    color: #e0f2fe;
-    border: 1px solid rgba(14, 165, 233, 0.5);
+    background: rgba(249, 115, 22, 0.2);
+    color: #ffedd5;
+    border: 1px solid rgba(249, 115, 22, 0.5);
     border-radius: 999px;
     padding: 0.36rem 0.75rem;
     font-size: 0.82rem;
@@ -165,7 +165,7 @@ body {
     text-transform: uppercase;
     letter-spacing: 0.08em;
     font-size: 0.78rem;
-    color: #7dd3fc;
+    color: #fdba74;
     font-weight: 700;
 }
 
@@ -257,7 +257,7 @@ button {
 
 .nav-btn:hover,
 button:hover {
-    border-color: #93c5fd;
+    border-color: #fdba74;
     transform: translateY(-1px);
 }
 
@@ -511,8 +511,8 @@ select {
 
 input:focus,
 select:focus {
-    outline: 2px solid rgba(59, 130, 246, 0.26);
-    border-color: #93c5fd;
+    outline: 2px solid rgba(249, 115, 22, 0.26);
+    border-color: #fdba74;
 }
 
 .table-wrap {
@@ -662,7 +662,7 @@ body {
     position: absolute;
     inset: 0;
     background: radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.005), transparent 42%),
-    radial-gradient(circle at 85% 18%, rgba(14, 165, 233, 0.01), transparent 28%);
+    radial-gradient(circle at 85% 18%, rgba(249, 115, 22, 0.01), transparent 28%);
     pointer-events: none;
 }
 
@@ -770,7 +770,7 @@ body {
 .mini-kicker {
     display: inline-block;
     margin-bottom: 0.5rem;
-    color: #7dd3fc;
+    color: #fdba74;
     font-size: 0.76rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -848,7 +848,7 @@ body {
 
 .stage-kicker {
     margin: 0;
-    color: #38bdf8;
+    color: #fb923c;
     font-size: 0.8rem;
     font-weight: 800;
     letter-spacing: 0.08em;
@@ -900,26 +900,26 @@ button {
 
 .nav-btn:hover,
 button:hover {
-    border-color: rgba(96, 165, 250, 0.65);
+    border-color: rgba(251, 146, 60, 0.65);
     transform: translateY(-1px);
 }
 
 .nav-btn.active {
-    background: rgba(37, 99, 235, 0.28);
+    background: rgba(234, 88, 12, 0.28);
     color: #fff;
-    border-color: rgba(96, 165, 250, 0.95);
+    border-color: rgba(251, 146, 60, 0.95);
 }
 
 button.primary,
 .nav-btn.primary {
-    background: linear-gradient(135deg, #2563eb, #38bdf8);
+    background: linear-gradient(135deg, #ea580c, #fb923c);
     color: #fff;
     border-color: transparent;
 }
 
 button.primary:hover,
 .nav-btn.primary:hover {
-    background: linear-gradient(135deg, #1d4ed8, #0ea5e9);
+    background: linear-gradient(135deg, #c2410c, #f97316);
 }
 
 .stat-box {
@@ -953,8 +953,8 @@ select::placeholder {
 
 input:focus,
 select:focus {
-    outline: 2px solid rgba(56, 189, 248, 0.24);
-    border-color: #38bdf8;
+    outline: 2px solid rgba(251, 146, 60, 0.24);
+    border-color: #fb923c;
 }
 
 .table-wrap {
@@ -1104,7 +1104,7 @@ tbody tr:hover {
     background: rgba(15, 23, 42, 0.5);
 }
 .stop-row.dragging { opacity: 0.4; }
-.stop-row.drag-over { border-color: #38bdf8; }
+.stop-row.drag-over { border-color: #fb923c; }
 
 .stop-handle { cursor: grab; color: #94a3b8; user-select: none; padding: 0 0.25rem; }
 
@@ -1118,7 +1118,7 @@ tbody tr:hover {
     font-weight: 800;
     font-size: 0.8rem;
     color: #fff;
-    background: #0ea5e9;
+    background: #f97316;
 }
 .stop-row[data-role="start"] .stop-badge { background: #22c55e; }
 .stop-row[data-role="end"] .stop-badge { background: #ef4444; }
@@ -1138,7 +1138,7 @@ tbody tr:hover {
     font-weight: 800;
     font-size: 0.85rem;
     color: #fff;
-    background: #0ea5e9;
+    background: #f97316;
     border: 2px solid #fff;
     box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
 }
@@ -1176,9 +1176,9 @@ body {
 }
 
 .topbar-tab.active {
-    background: linear-gradient(135deg, rgba(37, 99, 235, 0.9), rgba(14, 165, 233, 0.9));
+    background: linear-gradient(135deg, rgba(234, 88, 12, 0.9), rgba(249, 115, 22, 0.9));
     border-color: transparent;
-    box-shadow: 0 6px 18px rgba(14, 165, 233, 0.3);
+    box-shadow: 0 6px 18px rgba(249, 115, 22, 0.3);
 }
 
 /* Text im Hero besser lesbar, Bild rechts bleibt frei */
@@ -1265,7 +1265,7 @@ button {
 }
 
 .suggest-list li.active {
-    background: rgba(14, 165, 233, 0.22);
+    background: rgba(249, 115, 22, 0.22);
 }
 
 .suggest-list strong {
@@ -1322,12 +1322,12 @@ button {
 .field input:focus,
 .field select:focus {
     outline: none;
-    border-color: #3b82f6;
-    box-shadow: 0 0 0 1px #3b82f6;
+    border-color: #f97316;
+    box-shadow: 0 0 0 1px #f97316;
 }
 
 .field:focus-within .field__label {
-    color: #93c5fd;
+    color: #fdba74;
 }
 
 /* ===================== Routen-Uebersicht ===================== */
@@ -1387,7 +1387,7 @@ button {
     left: 0;
     right: 0;
     border-radius: 999px;
-    background: #2563eb;
+    background: #ea580c;
 }
 
 .range-dual input[type="range"] {
@@ -1419,7 +1419,7 @@ button {
     height: 20px;
     border-radius: 999px;
     border: none;
-    background: #2563eb;
+    background: #ea580c;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
     cursor: grab;
 }
@@ -1430,13 +1430,13 @@ button {
     height: 20px;
     border-radius: 999px;
     border: none;
-    background: #2563eb;
+    background: #ea580c;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
     cursor: grab;
 }
 
 .range-dual input[type="range"]:focus-visible::-webkit-slider-thumb {
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.35);
+    box-shadow: 0 0 0 4px rgba(234, 88, 12, 0.35);
 }
 
 .range-dual__labels {
@@ -1463,8 +1463,8 @@ button {
 }
 
 .chip.active {
-    background: #2563eb;
-    border-color: #2563eb;
+    background: #ea580c;
+    border-color: #ea580c;
     color: #fff;
 }
 
@@ -1504,7 +1504,7 @@ button {
 }
 
 .routes-empty a {
-    color: #93c5fd;
+    color: #fdba74;
 }
 
 /* Routen-Kachel */
@@ -1654,7 +1654,7 @@ button {
 
 .route-manual summary::before {
     content: "+ ";
-    color: #60a5fa;
+    color: #fb923c;
 }
 
 .route-manual[open] summary::before {
@@ -1778,7 +1778,7 @@ button {
     padding: 0;
     border: none;
     background: none;
-    color: #93c5fd;
+    color: #fdba74;
     text-decoration: underline;
     font-weight: 600;
 }
@@ -1871,8 +1871,8 @@ button {
     gap: 0.6rem;
     padding: 0.55rem 0.6rem;
     border-radius: 12px;
-    background: rgba(37, 99, 235, 0.16);
-    border: 1px solid rgba(96, 165, 250, 0.35);
+    background: rgba(234, 88, 12, 0.16);
+    border: 1px solid rgba(251, 146, 60, 0.35);
 }
 
 .trip-here > div {
@@ -1894,9 +1894,9 @@ button {
     width: 0.8rem;
     height: 0.8rem;
     border-radius: 999px;
-    background: #2563eb;
+    background: #ea580c;
     border: 2px solid #fff;
-    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.3);
+    box-shadow: 0 0 0 4px rgba(234, 88, 12, 0.3);
 }
 
 .trip-label,
@@ -1951,8 +1951,8 @@ button {
 .trip-stop.start .stop-badge { background: #22c55e; }
 .trip-stop.end .stop-badge { background: #ef4444; }
 .trip-stop.done { opacity: 0.5; }
-.trip-stop.next { background: rgba(14, 165, 233, 0.16); }
-.trip-stop.next .trip-detail { color: #7dd3fc; }
+.trip-stop.next { background: rgba(249, 115, 22, 0.16); }
+.trip-stop.next .trip-detail { color: #fdba74; }
 
 .trip-empty {
     font-size: 0.82rem;
@@ -2338,7 +2338,7 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 }
 
 .drive-banner.arrived {
-    background: #1d4ed8;
+    background: #c2410c;
 }
 
 .drive-banner__main {
@@ -2481,13 +2481,13 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
     border: none;
     border-radius: 999px;
     background: #fff;
-    color: #1d4ed8;
+    color: #c2410c;
     font-weight: 700;
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
 }
 
 .drive-recenter:hover {
-    background: #eff6ff;
+    background: #fff7ed;
     transform: translateX(-50%);
 }
 
@@ -2614,13 +2614,13 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 /* ===================== Kurvig, Wetter, Rundtour ===================== */
 
 .toggle--curvy input {
-    accent-color: #a855f7;
+    accent-color: #f97316;
 }
 
 .map-view__stats strong.curvy-0 { color: #cbd5e1; }
-.map-view__stats strong.curvy-1 { color: #7dd3fc; }
-.map-view__stats strong.curvy-2 { color: #c4b5fd; }
-.map-view__stats strong.curvy-3 { color: #f0abfc; }
+.map-view__stats strong.curvy-1 { color: #fde68a; }
+.map-view__stats strong.curvy-2 { color: #fb923c; }
+.map-view__stats strong.curvy-3 { color: #f87171; }
 
 .roundtrip__row + .roundtrip__row {
     margin-top: 0.5rem;
@@ -2674,7 +2674,7 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 
 .trip-weather {
     font-size: 0.74rem;
-    color: #bae6fd;
+    color: #fed7aa;
 }
 
 .trip-weather:empty {
@@ -2837,8 +2837,8 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 
 .ride-form textarea:focus {
     outline: none;
-    border-color: #3b82f6;
-    box-shadow: 0 0 0 1px #3b82f6;
+    border-color: #f97316;
+    box-shadow: 0 0 0 1px #f97316;
 }
 
 .ride-form input[type="datetime-local"] {
@@ -2922,7 +2922,7 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
     margin-top: 0.35rem;
     font-style: normal;
     font-weight: 700;
-    color: #38bdf8;
+    color: #fb923c;
 }
 
 .ride-card__main {
@@ -2948,11 +2948,11 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 }
 
 .ride-card__meta a {
-    color: #93c5fd;
+    color: #fdba74;
 }
 
 .ride-card__weather {
-    color: #bae6fd;
+    color: #fed7aa;
 }
 
 .ride-card__desc {
@@ -3175,7 +3175,7 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
     color: #e2e8f0;
 }
 
-.live-rider.status-lead .live-rider__badge { background: #0369a1; }
+.live-rider.status-lead .live-rider__badge { background: #c2410c; }
 .live-rider.status-ok .live-rider__badge { background: #15803d; }
 .live-rider.status-dropped { border-color: rgba(239, 68, 68, 0.6); background: rgba(127, 29, 29, 0.35); }
 .live-rider.status-dropped .live-rider__badge { background: #dc2626; }
@@ -3199,11 +3199,11 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 }
 
 .rider-marker.me {
-    border-color: #38bdf8;
+    border-color: #fb923c;
 }
 
 .rider-marker.status-lead {
-    border-color: #0ea5e9;
+    border-color: #f97316;
 }
 
 .rider-marker.status-dropped {
@@ -3259,7 +3259,7 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 
 .pwa-install {
     font-size: 0.85rem;
-    border-color: rgba(56, 189, 248, 0.6);
+    border-color: rgba(251, 146, 60, 0.6);
 }
 
 .offline-banner {
@@ -3346,7 +3346,7 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 }
 
 .share-dialog__publish a {
-    color: #7dd3fc;
+    color: #fdba74;
 }
 
 /* ===================== Galerie ===================== */
@@ -3426,7 +3426,7 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 }
 
 .ride-card.focus {
-    box-shadow: 0 0 0 2px #38bdf8, 0 8px 20px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 0 0 2px #fb923c, 0 8px 20px rgba(0, 0, 0, 0.28);
 }
 
 .ride-card__calendar {
@@ -3434,9 +3434,10 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
     font-size: 0.85rem;
 }
 
-.ride-card__chat.active {
-    background: #1d4ed8;
-    border-color: #1d4ed8;
+.ride-card__chat.active,
+.ride-card__invite.active {
+    background: #c2410c;
+    border-color: #c2410c;
 }
 
 .ride-chat {
@@ -3538,8 +3539,8 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 }
 
 .ride-chat__form textarea:focus {
-    outline: 2px solid rgba(56, 189, 248, 0.3);
-    border-color: #38bdf8;
+    outline: 2px solid rgba(251, 146, 60, 0.3);
+    border-color: #fb923c;
 }
 
 /* ===================== Live-Karte: Sammelpunkt ===================== */
@@ -3702,12 +3703,12 @@ body:has(.drive:not([hidden])) .presence-fab {
 }
 
 .presence-option:has(input:checked) {
-    border-color: #38bdf8;
+    border-color: #fb923c;
     background: rgba(14, 116, 144, 0.25);
 }
 
 .presence-option input {
-    accent-color: #38bdf8;
+    accent-color: #fb923c;
     width: 1.1rem;
     height: 1.1rem;
     margin: 0;
@@ -3751,7 +3752,7 @@ body:has(.drive:not([hidden])) .presence-fab {
 }
 
 .presence-people__list input {
-    accent-color: #38bdf8;
+    accent-color: #fb923c;
     margin: 0;
 }
 

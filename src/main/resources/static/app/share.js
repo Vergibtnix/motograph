@@ -36,7 +36,7 @@
         $("share-google").hidden = true;
     }
 
-    /** Google Maps erlaubt ueber die URL nur wenige Zwischenziele -> gleichmaessig auswaehlen */
+    /** Google Maps erlaubt über die URL nur wenige Zwischenziele -> gleichmäßig auswählen */
     function googleMapsUrl(waypoints) {
         const coord = (w) => `${w.lat},${w.lng}`;
         const vias = waypoints.slice(1, -1);
@@ -117,7 +117,7 @@
 
         const geometry = parse(route.geometryJson, []);
         if (geometry.length >= 2) {
-            const line = L.polyline(geometry.map(([lng, lat]) => [lat, lng]), { color: "#0ea5e9", weight: 5, opacity: 0.92 }).addTo(map);
+            const line = L.polyline(geometry.map(([lng, lat]) => [lat, lng]), { color: "#f97316", weight: 5, opacity: 0.92 }).addTo(map);
             map.fitBounds(line.getBounds(), { padding: [40, 40] });
         } else if (waypoints.length) {
             map.fitBounds(L.latLngBounds(waypoints.map((w) => [w.lat, w.lng])), { padding: [40, 40] });

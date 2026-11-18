@@ -3,6 +3,7 @@ package com.vergibtnix.motograph.config;
 import com.vergibtnix.motograph.controller.AuthController;
 import com.vergibtnix.motograph.controller.GalleryController;
 import com.vergibtnix.motograph.controller.GpxController;
+import com.vergibtnix.motograph.controller.HomeController;
 import com.vergibtnix.motograph.controller.PushController;
 import com.vergibtnix.motograph.controller.RideController;
 import com.vergibtnix.motograph.controller.RouteController;
@@ -36,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * (ohne laufenden Keycloak: es werden nur Weiterleitungen geprueft).
  */
 @WebMvcTest(controllers = {RouteController.class, ShareController.class, RideController.class, AuthController.class,
-        GalleryController.class, GpxController.class, PushController.class})
+        GalleryController.class, GpxController.class, PushController.class, HomeController.class})
 @Import(SecurityConfig.class)
 class SecurityConfigTest {
 
@@ -106,10 +107,20 @@ class SecurityConfigTest {
     @Test
     void publicFilesAreReachableWithoutLogin() throws Exception {
         for (String path : List.of("/app/styles.css", "/app/share.html", "/app/share.js",
-                "/app/gallery.html", "/app/gallery.js",
+                "/app/gallery.html", "/app/gallery.js", "/app/ui.css",
+                "/app/welcome.html", "/app/impressum.html", "/app/datenschutz.html",
+                "/app/assets/fonts/inter-latin-wght-normal.woff2",
                 "/app/manifest.webmanifest", "/app/sw.js", "/app/icons/icon-192.png")) {
             mvc.perform(get(path)).andExpect(status().isOk());
         }
+    }
+
+    @Test
+    void startPageShowsWelcomeForGuestsAndDashboardForRiders() throws Exception {
+        mvc.perform(get("/").accept(MediaType.TEXT_HTML))
+                .andExpect(redirectedUrl("/app/welcome.html"));
+        mvc.perform(get("/").with(oidcLogin()).accept(MediaType.TEXT_HTML))
+                .andExpect(redirectedUrl("/app/index.html"));
     }
 
     // ---------- Geteilte Routen ----------

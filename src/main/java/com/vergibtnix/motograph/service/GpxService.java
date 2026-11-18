@@ -65,7 +65,7 @@ public class GpxService {
             throw badRequest("Die Datei ist leer.");
         }
         if (bytes.length > MAX_BYTES) {
-            throw badRequest("Die Datei ist zu gross (max. 15 MB).");
+            throw badRequest("Die Datei ist zu groß (max. 15 MB).");
         }
 
         Document doc = parse(bytes);

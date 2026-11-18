@@ -24,6 +24,39 @@ function setStatus(message, type = "") {
     status.className = `status ${type}`.trim();
 }
 
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+}
+
+// ---------- Leerzustaende ----------
+
+const EMPTY_ICONS = {
+    route: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/>',
+    filter: '<path d="M4 5h16l-6 7.5V19l-4 1.5v-8L4 5z"/>',
+    users: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.2M18 14.5a5.5 5.5 0 0 1 3 5.5"/>',
+    flag: '<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>',
+    map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'
+};
+
+/** Leerzustand mit Icon, Titel, Text und optionalen Aktionen ({ label, href } oder { label, id }) */
+function emptyStateHtml({ icon = "route", title, text = "", actions = [] }) {
+    const buttons = actions.map((action, index) => {
+        const cls = `nav-btn${index === 0 ? " primary" : ""}`;
+        return action.href
+            ? `<a class="${cls}" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`
+            : `<button type="button" class="${cls}" id="${escapeHtml(action.id)}">${escapeHtml(action.label)}</button>`;
+    }).join("");
+    return `<div class="empty-state">
+        <span class="empty-state__icon" aria-hidden="true"><svg viewBox="0 0 24 24">${EMPTY_ICONS[icon] || ""}</svg></span>
+        <h3 class="empty-state__title">${escapeHtml(title)}</h3>
+        ${text ? `<p class="empty-state__text">${escapeHtml(text)}</p>` : ""}
+        ${buttons ? `<div class="empty-state__actions">${buttons}</div>` : ""}
+    </div>`;
+}
+
 function toFixedNumber(value, decimals = 1) {
     if (typeof value !== "number" || Number.isNaN(value)) {
         return "0";
@@ -50,7 +83,7 @@ const planner = {
     poiSeq: 0,
     hoverMarker: null,
     routeKm: [],
-    // Tankstellen/Raststaetten im Kartenausschnitt, solange keine Route berechnet ist
+    // Tankstellen/Raststätten im Kartenausschnitt, solange keine Route berechnet ist
     poiAbort: null,
     areaPois: { result: null, bounds: null, seq: 0, timer: null, abort: null, pendingBounds: null },
     weather: { seq: 0, timer: null, points: [], layer: null },
@@ -112,7 +145,7 @@ function updateSummary() {
 
 /**
  * Kurvigkeit (Grad Richtungsaenderung pro km, siehe GeoUtils.curviness) in Worten.
- * Gemessen: Autobahn ~26, Garmisch-Innsbruck ueber Land ~140, Timmelsjoch ~370.
+ * Gemessen: Autobahn ~26, Garmisch-Innsbruck über Land ~140, Timmelsjoch ~370.
  */
 function curvinessLabel(value) {
     if (typeof value !== "number" || !(value > 0)) return null;
@@ -175,7 +208,7 @@ function renderStops() {
             scheduleRouting();
         });
 
-        // Drag & Drop nur ueber den Griff, damit Text im Feld markierbar bleibt
+        // Drag & Drop nur über den Griff, damit Text im Feld markierbar bleibt
         const handle = row.querySelector(".stop-handle");
         handle.addEventListener("mousedown", () => { row.draggable = true; });
         row.addEventListener("dragstart", (event) => {
@@ -466,7 +499,7 @@ function drawLine(geometry, fit = true) {
     if (!planner.map || !Array.isArray(geometry) || geometry.length === 0) return;
 
     planner.line = L.polyline(geometry.map(([lng, lat]) => [lat, lng]), {
-        color: "#0ea5e9",
+        color: "#f97316",
         weight: 5,
         opacity: 0.92
     }).addTo(planner.map);
@@ -518,7 +551,7 @@ async function calculateRoute(fit = true) {
     }
 }
 
-// Alles, was an der fertigen Strecke haengt, neu aufbauen
+// Alles, was an der fertigen Strecke hängt, neu aufbauen
 function routeChanged() {
     const geometry = planner.result?.geometry || [];
     planner.routeKm = cumulativeKm(geometry);
@@ -529,7 +562,7 @@ function routeChanged() {
     scheduleWeather();
 }
 
-// ---------- Wetter unterwegs (Open-Meteo ueber /api/weather) ----------
+// ---------- Wetter unterwegs (Open-Meteo über /api/weather) ----------
 
 const WEATHER_MAX_DAYS = 16;
 
@@ -554,7 +587,7 @@ function formatClock(ms) {
     return new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
 }
 
-/** Naechste Viertelstunde */
+/** Nächste Viertelstunde */
 function defaultDeparture() {
     const quarter = 15 * 60 * 1000;
     return Math.ceil(Date.now() / quarter) * quarter;
@@ -573,13 +606,13 @@ function departureTime() {
     return Number.isNaN(parsed) ? Date.now() : parsed;
 }
 
-/** Fahrminuten bis Streckenkilometer km (gleichmaessig ueber die Gesamtdauer verteilt) */
+/** Fahrminuten bis Streckenkilometer km (gleichmäßig über die Gesamtdauer verteilt) */
 function minutesAtKm(km) {
     const total = planner.routeKm.at(-1) || 0;
     return total && planner.result ? planner.result.durationMin * km / total : 0;
 }
 
-/** Halte + etwa alle 30 Fahrminuten ein Punkt dazwischen (hoechstens 30 insgesamt) */
+/** Halte + etwa alle 30 Fahrminuten ein Punkt dazwischen (höchstens 30 insgesamt) */
 function weatherSamples() {
     const result = planner.result;
     if (!result?.geometry?.length || !planner.routeKm.length) return [];
@@ -742,7 +775,7 @@ function saveRoutingOptions() {
     try {
         localStorage.setItem(ROUTE_OPTIONS_KEY, JSON.stringify(routingOptions()));
     } catch {
-        // nicht schlimm, gilt dann nur fuer diese Sitzung
+        // nicht schlimm, gilt dann nur für diese Sitzung
     }
 }
 
@@ -804,7 +837,7 @@ function pointAtKm(km) {
     return [lat1 + (lat2 - lat1) * t, lng1 + (lng2 - lng1) * t];
 }
 
-// ---------- Hoehenprofil ----------
+// ---------- Höhenprofil ----------
 
 function renderElevationProfile() {
     const panel = byId("elevation-panel");
@@ -896,7 +929,7 @@ function wireElevationPanel() {
     chart.addEventListener("pointerleave", hideElevationHover);
 }
 
-// ---------- Tankstellen, Raststaetten & Paesse ----------
+// ---------- Tankstellen, Raststätten & Pässe ----------
 
 const POI_STYLE = {
     fuel: { icon: "⛽", name: "Tankstelle" },
@@ -905,7 +938,7 @@ const POI_STYLE = {
     pass: { icon: "⛰", name: "Pass" }
 };
 
-// Darunter waere der Ausschnitt zu gross fuer eine Overpass-Abfrage
+// Darunter wäre der Ausschnitt zu groß für eine Overpass-Abfrage
 const AREA_POI_MIN_ZOOM = 12;
 
 function poiIcon(type) {
@@ -965,7 +998,7 @@ function renderPois() {
     }
 
     const gap = data.longestFuelGap;
-    const parts = [`${fuelCount} Tankstellen`, `${restCount} Raststätten/Rastplätze`, `${passCount} ${passCount === 1 ? "Pass" : "Paesse"}`];
+    const parts = [`${fuelCount} Tankstellen`, `${restCount} Raststätten/Rastplätze`, `${passCount} ${passCount === 1 ? "Pass" : "Pässe"}`];
 
     info.hidden = false;
     if (gap && gap.lengthKm >= 150) {
@@ -1000,7 +1033,7 @@ async function loadPois(force = false) {
 
     info.hidden = false;
     info.className = "poi-info";
-    info.textContent = "Suche Tankstellen, Raststätten und Paesse entlang der Route...";
+    info.textContent = "Suche Tankstellen, Raststätten und Pässe entlang der Route...";
 
     planner.poiAbort = new AbortController();
     try {
@@ -1115,7 +1148,7 @@ async function loadAreaPois(force = false) {
 
 // ---------- Unterwegs: Standort & Halte ----------
 
-/** Naechster Routenpunkt ab Index from: Streckenkilometer und Abstand zur Route */
+/** Nächster Routenpunkt ab Index from: Streckenkilometer und Abstand zur Route */
 function nearestOnRoute(lat, lng, from = 0) {
     const geometry = planner.result?.geometry || [];
     let best = Infinity;
@@ -1420,13 +1453,13 @@ function bearingDeg(lat1, lng1, lat2, lng2) {
     return (Math.atan2(y, x) / toRad + 360) % 360;
 }
 
-/** Fortlaufenden Winkel auf kuerzestem Weg Richtung Ziel (0-360) drehen */
+/** Fortlaufenden Winkel auf kürzestem Weg Richtung Ziel (0-360) drehen */
 function turnTowards(current, target) {
     const delta = ((target - current) % 360 + 540) % 360 - 180;
     return current + delta;
 }
 
-/** Erster Routenpunkt ab Index from, der dem Punkt am naechsten liegt */
+/** Erster Routenpunkt ab Index from, der dem Punkt am nächsten liegt */
 function forwardNearest(route, lat, lng, from) {
     const geometry = route.geometry;
     let best = Infinity;
@@ -1525,7 +1558,7 @@ function saveDrivePrefs() {
     try {
         localStorage.setItem(DRIVE_PREFS_KEY, JSON.stringify({ muted: drive.muted, headingUp: drive.headingUp }));
     } catch {
-        // gilt dann nur fuer diese Fahrt
+        // gilt dann nur für diese Fahrt
     }
 }
 
@@ -1548,7 +1581,7 @@ async function requestWakeLock() {
     }
 }
 
-/** Kartenflaeche so gross machen, dass sie gedreht den ganzen Bildschirm abdeckt */
+/** Kartenfläche so groß machen, dass sie gedreht den ganzen Bildschirm abdeckt */
 function sizeDriveMap() {
     const container = byId("tour-map");
     const host = container.parentElement;
@@ -1563,7 +1596,7 @@ function sizeDriveMap() {
 
 function applyDriveRotation() {
     const rotated = drive.headingUp && drive.follow;
-    // "Norden oben" auf das naechste Vielfache von 360 setzen, damit die Drehung kurz bleibt
+    // "Norden oben" auf das nächste Vielfache von 360 setzen, damit die Drehung kurz bleibt
     const value = rotated ? -drive.heading : -Math.round(drive.heading / 360) * 360;
     byId("tour-map").style.setProperty("--drive-rotate", `${value}deg`);
     // Auf gedrehter Karte wuerde Leaflet in die falsche Richtung ziehen
@@ -1975,7 +2008,7 @@ function stopDrive() {
     renderTripCard();
 }
 
-/** Zum Ausprobieren am PC: map.html?sim faehrt die Route automatisch ab */
+/** Zum Ausprobieren am PC: map.html?sim fährt die Route automatisch ab */
 function startDriveSimulation() {
     const speedKmh = 60;
     const timeLapse = 3;
@@ -2031,7 +2064,7 @@ function offsetPoint(lat, lng, km, bearingDeg) {
 }
 
 function roundTripStops(start, radiusKm, bearing) {
-    // Kreis, dessen Rand durch den Start geht; 3 Wegpunkte gleichmaessig darauf verteilt
+    // Kreis, dessen Rand durch den Start geht; 3 Wegpunkte gleichmäßig darauf verteilt
     const center = offsetPoint(start.lat, start.lng, radiusKm, bearing);
     const vias = [1, 2, 3].map((i) => {
         const jitter = (Math.random() - 0.5) * 30;
@@ -2042,7 +2075,7 @@ function roundTripStops(start, radiusKm, bearing) {
     return [start, ...vias, end];
 }
 
-/** Route berechnen, ohne den Planer anzufassen (fuer Rundtour-Kandidaten) */
+/** Route berechnen, ohne den Planer anzufassen (für Rundtour-Kandidaten) */
 async function routeFor(stops) {
     return fetchJson("/api/routing/calculate", {
         method: "POST",
@@ -2067,7 +2100,7 @@ async function generateRoundTrip() {
 
     // Wie weit liegt das Ergebnis neben dem Ziel? 1 = genau getroffen
     const ratioOf = (result) => (byKm ? result.distanceKm / targetKm : result.durationMin / (hours * 60));
-    // ~55 km/h Landstrasse, Strassen sind ca. 1,35x laenger als die Luftlinie
+    // ~55 km/h Landstrasse, Straßen sind ca. 1,35x länger als die Luftlinie
     let radiusKm = (byKm ? targetKm : hours * 55) / (1.35 * 2 * Math.PI);
     const baseBearing = fixedDirection ? Number(directionValue) : Math.random() * 360;
     // Bei fester Richtung nur leicht streuen, sonst ganz beliebig
@@ -2095,7 +2128,7 @@ async function generateRoundTrip() {
         }
         let best = { stops, result };
 
-        // 2. Kurvig: weitere Runden mit dem gefundenen Radius probieren, die kurvigste mit passender Laenge gewinnt
+        // 2. Kurvig: weitere Runden mit dem gefundenen Radius probieren, die kurvigste mit passender Länge gewinnt
         if (curvy) {
             for (let i = 1; i <= 2; i++) {
                 if (seq !== planner.requestSeq) return;
@@ -2244,7 +2277,7 @@ async function parseGpxFile(file) {
     return response.json();
 }
 
-/** Dateiauswahl oeffnen und die gewaehlte GPX-Datei an onFile geben */
+/** Dateiauswahl öffnen und die gewählte GPX-Datei an onFile geben */
 function pickGpxFile(onFile) {
     const input = document.createElement("input");
     input.type = "file";
@@ -2359,7 +2392,7 @@ async function loadRouteFromQuery() {
     if (!id && !shareToken) return;
 
     try {
-        // Geteilte Route: gleiche Felder, kommt aber ueber den oeffentlichen Link
+        // Geteilte Route: gleiche Felder, kommt aber über den öffentlichen Link
         const route = shareToken
             ? await fetchJson(`/api/share/${encodeURIComponent(shareToken)}`)
             : await fetchJson(`/api/routes/${id}`);
@@ -2397,6 +2430,12 @@ function initMap() {
     const container = byId("tour-map");
     if (!container) return;
 
+    // Link "Rundtour erzeugen" vom Dashboard: Bereich gleich aufklappen
+    if (window.location.hash === "#rundtour") {
+        const roundtrip = byId("rundtour");
+        if (roundtrip) roundtrip.open = true;
+    }
+
     const map = L.map(container, { zoomControl: false }).setView(planner.defaultCenter, planner.defaultZoom);
     L.control.zoom({ position: "topright" }).addTo(map);
     L.control.scale({ position: "bottomright", imperial: false }).addTo(map);
@@ -2413,7 +2452,7 @@ function initMap() {
         crossOrigin: true,
         attribution: `${osmAttribution}, &copy; <a href="https://opentopomap.org" target="_blank" rel="noreferrer">OpenTopoMap</a>`
     });
-    L.control.layers({ "Strasse": streets, "Topo": topo }, null, { position: "topright" }).addTo(map);
+    L.control.layers({ "Straße": streets, "Topo": topo }, null, { position: "topright" }).addTo(map);
 
     map.on("click", (event) => {
         if (drive.active) return; // in der Fahreransicht keine Punkte setzen
@@ -2442,7 +2481,7 @@ function initMap() {
 
 const presence = {
     settings: null,       // { decided, sharing, visibility, allowedUserIds }
-    people: null,         // [{ id, username }] fuer die Auswahl
+    people: null,         // [{ id, username }] für die Auswahl
     selected: new Set(),  // Auswahl im Dialog
     markers: new Map(),   // userId -> Leaflet-Marker
     riders: [],
@@ -2451,8 +2490,8 @@ const presence = {
 };
 
 const PRESENCE_POLL_MS = 10000;
-const PRESENCE_SEND_MS = 10000;     // hoechstens alle 10 s senden ...
-const PRESENCE_SEND_MOVE_KM = 0.05; // ... ausser man ist > 50 m weiter
+const PRESENCE_SEND_MS = 10000;     // höchstens alle 10 s senden ...
+const PRESENCE_SEND_MOVE_KM = 0.05; // ... außer man ist > 50 m weiter
 
 async function initPresence() {
     if (!byId("presence-dialog")) return;
@@ -2594,7 +2633,7 @@ function wirePresenceDialog() {
         radio.addEventListener("change", renderPresencePeople);
     });
     byId("presence-people-search").addEventListener("input", renderPresencePeople);
-    // Klick neben den Dialog = spaeter entscheiden (beim naechsten Oeffnen der Karte wird wieder gefragt)
+    // Klick neben den Dialog = später entscheiden (beim nächsten Öffnen der Karte wird wieder gefragt)
     dialog.addEventListener("click", (event) => {
         if (event.target === dialog) dialog.close();
     });
@@ -2612,7 +2651,7 @@ function wirePresenceDialog() {
 }
 
 function startPresence() {
-    // Eigener Standort laeuft ueber die vorhandene Standortanzeige (ein GPS-Zugriff fuer alles)
+    // Eigener Standort läuft über die vorhandene Standortanzeige (ein GPS-Zugriff für alles)
     if (planner.live.watchId == null) toggleLiveLocation();
     else if (planner.live.lat != null) reportPresence(planner.live.lat, planner.live.lng, null);
     window.clearInterval(presence.pollTimer);
@@ -2652,7 +2691,7 @@ function reportPresence(lat, lng, coords) {
         method: "POST",
         body: JSON.stringify({ lat, lng, heading, speedKmh: speed, accuracy: coords?.accuracy ?? null })
     }).catch(() => {
-        // Funkloch: naechste Position versucht es wieder
+        // Funkloch: nächste Position versucht es wieder
         presence.lastSent.at = 0;
     });
 }
@@ -2729,7 +2768,7 @@ function ensureMapVisible() {
 
 function locateCurrentPosition() {
     if (!navigator.geolocation) {
-        setStatus("Geolocation wird von diesem Browser nicht unterstuetzt.", "error");
+        setStatus("Geolocation wird von diesem Browser nicht unterstützt.", "error");
         return;
     }
 
@@ -2886,7 +2925,7 @@ function registerServiceWorker() {
     // Erst nach dem Laden, damit die Seite selbst nicht ausgebremst wird
     window.addEventListener("load", () => {
         navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {
-            // ohne HTTPS (ausser localhost) gibt es keinen Service Worker - App laeuft trotzdem
+            // ohne HTTPS (außer localhost) gibt es keinen Service Worker - App läuft trotzdem
         });
     });
 
@@ -2975,7 +3014,7 @@ async function clearOfflineTiles() {
     setStatus("Offline-Kacheln gelöscht.", "ok");
 }
 
-/** Beim Abmelden persoenliche Daten aus dem Offline-Speicher entfernen */
+/** Beim Abmelden persönliche Daten aus dem Offline-Speicher entfernen */
 async function clearUserCaches() {
     // Push-Abo gehoert zum Konto: nach dem Abmelden keine Erinnerungen/Chat-Texte mehr auf diesem Geraet
     try {
@@ -2992,7 +3031,7 @@ async function clearUserCaches() {
         await caches.delete(API_CACHE_NAME);
         navigator.serviceWorker?.controller?.postMessage({ type: "clear-user-data" });
     } catch {
-        // kein Cache-Zugriff (z.B. privates Fenster) - nichts zu loeschen
+        // kein Cache-Zugriff (z.B. privates Fenster) - nichts zu löschen
     }
 }
 
@@ -3034,7 +3073,13 @@ async function loadCurrentUser() {
     const badge = document.createElement("span");
     badge.className = "badge";
     badge.textContent = me.username;
+    badge.dataset.initial = (me.username || "?").charAt(0);
     badge.title = me.email || "";
+
+    const usersLink = document.createElement("a");
+    usersLink.className = "nav-btn account-only";
+    usersLink.href = "/app/users.html";
+    usersLink.textContent = "Fahrer verwalten";
 
     // Logout per POST-Formular, damit Spring anschliessend zum Keycloak-Logout weiterleiten kann
     const form = document.createElement("form");
@@ -3055,7 +3100,7 @@ async function loadCurrentUser() {
         form.submit();
     });
 
-    actions.replaceChildren(badge, form);
+    actions.replaceChildren(badge, usersLink, form);
     renderAccountToggle(me);
     renderInstallButton();
 }
@@ -3095,7 +3140,11 @@ function renderUsers() {
     if (count) count.textContent = `${state.users.length} Fahrer`;
 
     if (state.users.length === 0) {
-        grid.innerHTML = '<p class="routes-empty">Noch keine Fahrer angelegt.</p>';
+        grid.innerHTML = emptyStateHtml({
+            icon: "users",
+            title: "Noch keine Fahrer",
+            text: "Lege oben den ersten Fahrer an. Danach kannst du Touren zuordnen und siehst, wer wie viele Kilometer gesammelt hat."
+        });
         return;
     }
 
@@ -3117,7 +3166,7 @@ function renderUsers() {
                 <div><dt>Touren</dt><dd>${routes.length}</dd></div>
                 <div><dt>Kilometer</dt><dd>${toFixedNumber(km, 0)}</dd></div>
             </dl>
-            <button type="button" class="route-card__icon route-card__delete" data-delete-user="${user.id}" title="Fahrer loeschen">✕</button>
+            <button type="button" class="route-card__icon route-card__delete" data-delete-user="${user.id}" title="Fahrer löschen">✕</button>
         `;
         card.querySelector(".user-card__avatar").textContent = initials || "?";
         card.querySelector("h3").textContent = name;
@@ -3186,7 +3235,7 @@ function drawCardMap(container, route) {
     });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, crossOrigin: true }).addTo(map);
 
-    const line = L.polyline(latlngs, { color: "#2563eb", weight: 4, opacity: 0.95 }).addTo(map);
+    const line = L.polyline(latlngs, { color: "#f97316", weight: 4, opacity: 0.95 }).addTo(map);
     const flag = (cls, symbol) => L.divIcon({
         className: "",
         html: `<div class="card-flag ${cls}">${symbol}</div>`,
@@ -3219,9 +3268,20 @@ function renderRoutes() {
     }
 
     if (visible.length === 0) {
-        grid.innerHTML = `<p class="routes-empty">${state.routes.length === 0
-            ? 'Noch keine Touren. <a href="/app/map.html">Plane deine erste Tour auf der Karte →</a>'
-            : "Keine Tour passt zu deinen Filtern."}</p>`;
+        grid.innerHTML = state.routes.length === 0
+            ? emptyStateHtml({
+                icon: "route",
+                title: "Noch keine Touren",
+                text: "Plane deine erste Tour auf der Karte, importiere eine GPX-Datei oder übernimm eine Tour aus der Galerie.",
+                actions: [{ label: "Tour planen", href: "/app/map.html" }, { label: "Galerie öffnen", href: "/app/gallery.html" }]
+            })
+            : emptyStateHtml({
+                icon: "filter",
+                title: "Keine Treffer",
+                text: "Keine Tour passt zu deiner Suche oder den Filtern. Setze die Filter zurück oder suche nach etwas anderem.",
+                actions: [{ label: "Filter zurücksetzen", id: "routes-reset-filters" }]
+            });
+        byId("routes-reset-filters")?.addEventListener("click", resetRouteFilters);
         return;
     }
 
@@ -3256,7 +3316,7 @@ function appendRouteCard(grid, route, { editable }) {
         <a class="route-card__icon route-card__gpx" href="/api/routes/${route.id}/gpx" download
            title="Als GPX herunterladen (Navi, TomTom MyDrive, Garmin)" aria-label="Als GPX herunterladen">⬇</a>
         <button type="button" class="route-card__icon route-card__delete"
-                data-delete-route="${route.id}" title="Route loeschen">✕</button>` : ""}
+                data-delete-route="${route.id}" title="Route löschen">✕</button>` : ""}
         <a class="route-card__body" href="/app/map.html?route=${route.id}">
             <p class="route-card__facts"></p>
             <h3 class="route-card__title"></h3>
@@ -3420,6 +3480,23 @@ function syncRangeFilter() {
     fill.style.right = `${100 - (max / top) * 100}%`;
 }
 
+function resetRouteFilters() {
+    const search = byId("routes-search");
+    if (search) search.value = "";
+    const minInput = byId("routes-min");
+    const maxInput = byId("routes-max");
+    if (minInput && maxInput) {
+        minInput.value = minInput.min;
+        maxInput.value = maxInput.max;
+        syncRangeFilter();
+    }
+    document.querySelectorAll("[data-routes-filter]").forEach((chip) => {
+        chip.classList.toggle("active", chip.dataset.routesFilter === "all");
+    });
+    state.routeFilter = { text: "", minKm: 0, maxKm: Infinity, onlyFavorites: false };
+    renderRoutes();
+}
+
 function wireRouteFilters() {
     const search = byId("routes-search");
     if (!search) return;
@@ -3474,7 +3551,7 @@ const home = {
     reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false
 };
 
-// Naechste "runde" Skalenobergrenze (1/2/5 * 10^n), damit der Tacho nie ganz am Anschlag steht
+// Nächste "runde" Skalenobergrenze (1/2/5 * 10^n), damit der Tacho nie ganz am Anschlag steht
 function niceMax(value, minimum) {
     const target = Math.max(minimum, value * 1.25);
     const magnitude = 10 ** Math.floor(Math.log10(target));
@@ -3556,7 +3633,12 @@ function renderLatestRoutes() {
 
     const latest = [...state.routes].sort((a, b) => b.id - a.id).slice(0, 3);
     if (latest.length === 0) {
-        grid.innerHTML = '<p class="routes-empty">Noch keine Touren. <a href="/app/map.html">Plane deine erste Tour auf der Karte →</a></p>';
+        grid.innerHTML = emptyStateHtml({
+            icon: "map",
+            title: "Deine erste Tour wartet",
+            text: "Setz Start und Ziel auf der Karte, lass Motograph eine Rundtour bauen oder lade eine GPX-Datei.",
+            actions: [{ label: "Tour planen", href: "/app/map.html" }, { label: "Galerie entdecken", href: "/app/gallery.html" }]
+        });
         return;
     }
     latest.forEach((route) => appendRouteCard(grid, route, { editable: false }));
@@ -3594,7 +3676,7 @@ function initRoadStory() {
         ticking = false;
         const rect = section.getBoundingClientRect();
         const viewport = window.innerHeight;
-        // 0 wenn die Sektion unten reinkommt, 1 wenn sie etwas ueber der Mitte steht
+        // 0 wenn die Sektion unten reinkommt, 1 wenn sie etwas über der Mitte steht
         const progress = (viewport * 0.9 - rect.top) / (rect.height * 0.9);
         place(Math.max(0.02, Math.min(1, progress)));
     };
@@ -3671,9 +3753,10 @@ function showView(target) {
 }
 
 function wireNavigation() {
+    const activePage = NAV_PAGE_ALIAS[currentPage] || currentPage;
     document.querySelectorAll(".topbar-tab").forEach((link) => {
         const linkPage = link.dataset.page || "";
-        const isActive = linkPage === currentPage;
+        const isActive = linkPage === activePage;
         link.classList.toggle("active", isActive);
         if (isActive) {
             link.setAttribute("aria-current", "page");
@@ -3693,11 +3776,14 @@ const NAV_ICONS = {
     map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>',
     routes: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8 18h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/>',
     rides: '<path d="M4 21V4"/><path d="M4 4h12l-2 4 2 4H4"/>',
+    gallery: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
     users: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.2M18 14.5a5.5 5.5 0 0 1 3 5.5"/>'
 };
 
 // Live-Karte gehoert zu den Ausfahrten
 const NAV_PAGE_ALIAS = { live: "rides" };
+// Mobil passen 5 Tabs in die Leiste, "Fahrer" steht dort im Konto-Menue
+const BOTTOM_NAV_SKIP = new Set(["users"]);
 
 function renderBottomNav() {
     const tabs = [...document.querySelectorAll(".topbar-tabs .topbar-tab")];
@@ -3709,6 +3795,7 @@ function renderBottomNav() {
     nav.setAttribute("aria-label", "Hauptnavigation");
     tabs.forEach((tab) => {
         const page = tab.dataset.page || "";
+        if (BOTTOM_NAV_SKIP.has(page)) return;
         const item = document.createElement("a");
         item.className = "bottom-nav__item";
         item.href = tab.getAttribute("href");
@@ -3810,16 +3897,16 @@ function wireUserForm() {
     grid.addEventListener("click", async (event) => {
         const target = event.target instanceof Element ? event.target.closest("button") : null;
         const userId = target?.dataset.deleteUser;
-        if (!userId || !window.confirm("Diesen Fahrer wirklich loeschen? Die Touren bleiben erhalten, nur ohne Fahrer.")) {
+        if (!userId || !window.confirm("Diesen Fahrer wirklich löschen? Die Touren bleiben erhalten, nur ohne Fahrer.")) {
             return;
         }
 
         try {
             await fetchJson(`/api/users/${userId}`, { method: "DELETE" });
             await refreshCurrentPageData();
-            setStatus(`Benutzer #${userId} geloescht.`, "ok");
+            setStatus(`Benutzer #${userId} gelöscht.`, "ok");
         } catch (error) {
-            setStatus(`Fehler beim Loeschen: ${error.message}`, "error");
+            setStatus(`Fehler beim Löschen: ${error.message}`, "error");
         }
     });
 }
@@ -3904,16 +3991,16 @@ function wireRouteForm() {
         }
 
         const routeId = target.dataset.deleteRoute;
-        if (!routeId || !window.confirm("Diese Route wirklich loeschen?")) {
+        if (!routeId || !window.confirm("Diese Route wirklich löschen?")) {
             return;
         }
 
         try {
             await fetchJson(`/api/routes/${routeId}`, { method: "DELETE" });
             await refreshCurrentPageData();
-            setStatus(`Route #${routeId} geloescht.`, "ok");
+            setStatus(`Route #${routeId} gelöscht.`, "ok");
         } catch (error) {
-            setStatus(`Fehler beim Loeschen: ${error.message}`, "error");
+            setStatus(`Fehler beim Löschen: ${error.message}`, "error");
         }
     });
 }
@@ -3944,7 +4031,7 @@ async function boot() {
             initMap();
         }
 
-        setStatus("Frontend bereit.", "ok");
+        setStatus("", "");
     } catch (error) {
         setStatus(`Initialer Ladevorgang fehlgeschlagen: ${error.message}`, "error");
     }
