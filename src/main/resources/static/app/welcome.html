@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#070b14">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
+    <meta name="description" content="Motograph ist dein Cockpit für Motorradtouren: kurvige Strecken planen, Rundtouren erzeugen, mit der Gruppe live fahren und Touren als GPX teilen.">
+    <title>Motograph – Motorradtouren planen, gemeinsam fahren, teilen</title>
+    <link rel="preload" href="/app/assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/app/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/app/styles.css">
+    <link rel="stylesheet" href="/app/home.css">
+    <link rel="stylesheet" href="/app/mobile.css">
+    <link rel="stylesheet" href="/app/ui.css">
+</head>
+<body class="page-home page-welcome page-public" data-page="welcome">
+<header class="topbar">
+    <a class="brand" href="/" aria-label="Motograph – Startseite">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="mg-logo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#ef4444"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+        <span class="brand-name">Moto<em>graph</em></span>
+    </a>
+    <div class="top-actions"><a class="nav-btn" href="/app/gallery.html">Galerie</a><a class="nav-btn" href="/oauth2/authorization/keycloak">Anmelden</a><a class="nav-btn primary" href="/oauth2/authorization/keycloak?register">Registrieren</a></div>
+</header>
+
+<section class="home-hero">
+    <div class="speed-lines" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+
+    <div class="home-hero__copy">
+        <div class="shift-lights" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <p class="home-kicker">Tourenplaner &middot; Navigation &middot; Gruppenfahrt</p>
+
+        <h1 class="home-title" aria-label="Plan die Kurven. Fahr die Tour.">
+            <span class="ride-in" style="--i:0">Plan</span>
+            <span class="ride-in" style="--i:1">die</span>
+            <span class="ride-in accent" style="--i:2">Kurven.</span><br>
+            <span class="ride-in" style="--i:3">Fahr</span>
+            <span class="ride-in" style="--i:4">die</span>
+            <span class="ride-in accent" style="--i:5">Tour.</span>
+        </h1>
+
+        <p class="home-lead">
+            Motograph findet die kurvigen Straßen, baut dir Rundtouren nach Zeit oder Kilometern und
+            hält deine Gruppe unterwegs zusammen &ndash; im Browser und als App auf dem Handy.
+        </p>
+
+        <div class="home-actions">
+            <a class="btn-throttle" href="/oauth2/authorization/keycloak?register">
+                <span>Kostenlos registrieren</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+            <a class="btn-outline" href="/oauth2/authorization/keycloak">Anmelden</a>
+        </div>
+
+        <ul class="welcome-badges" aria-label="Highlights">
+            <li>〰 Kurvig-Modus</li>
+            <li>🧭 Navigation mit Ansagen</li>
+            <li>👥 Gruppen-Livekarte</li>
+            <li>📂 GPX rein &amp; raus</li>
+        </ul>
+    </div>
+</section>
+
+<main class="home-main">
+    <section class="home-section" id="funktionen">
+        <header class="home-section__head">
+            <p class="stage-kicker">Funktionen</p>
+            <h2 class="home-section__title">Alles für die perfekte Runde</h2>
+        </header>
+        <ul class="features">
+            <li class="feature">
+                <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20c0-6 8-4 8-10S6 6 6 3"/><path d="M14 21c0-4 6-3 6-8"/></svg></span>
+                <h3>Kurvig planen</h3>
+                <p>Start, Ziel und Zwischenstopps setzen. Der Kurvig-Modus meidet Autobahnen und nimmt die kurvigste Variante &ndash; auf Wunsch ohne Maut.</p>
+            </li>
+            <li class="feature">
+                <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/></svg></span>
+                <h3>Rundtour-Generator</h3>
+                <p>Zwei Stunden Zeit? Sag, wie lange oder wie weit, und in welche Richtung &ndash; Motograph baut die passende Runde.</p>
+            </li>
+            <li class="feature">
+                <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2 4.5 20.5 12 16l7.5 4.5L12 2z"/></svg></span>
+                <h3>Navigation</h3>
+                <p>Abbiegehinweise mit Sprachansagen, Karte in Fahrtrichtung, Ankunftszeit und Neuberechnung, wenn du abweichst.</p>
+            </li>
+            <li class="feature">
+                <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5H7z"/><path d="M9 21l1-2M13 21l1-2"/></svg></span>
+                <h3>Wetter unterwegs</h3>
+                <p>Temperatur, Regenrisiko und Böen an jedem Halt &ndash; zur Uhrzeit, zu der du dort ankommst.</p>
+            </li>
+            <li class="feature">
+                <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.2M18 14.5a5.5 5.5 0 0 1 3 5.5"/></svg></span>
+                <h3>Ausfahrten &amp; Live-Karte</h3>
+                <p>Termin und Treffpunkt festlegen, Zusagen sammeln, unterwegs alle auf der Karte sehen. Wer abgehängt wird, fällt sofort auf.</p>
+            </li>
+            <li class="feature">
+                <span class="feature__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg></span>
+                <h3>Teilen &amp; Galerie</h3>
+                <p>Touren per Link oder QR-Code teilen, in der Galerie veröffentlichen und als GPX für Garmin, TomTom &amp; Co. laden.</p>
+            </li>
+        </ul>
+    </section>
+
+    <section class="home-section">
+        <div class="welcome-split">
+            <div>
+                <p class="stage-kicker">Gemeinsam fahren</p>
+                <h3>Niemand bleibt zurück.</h3>
+                <p>Die Live-Karte zeigt während der Ausfahrt, wo alle sind. Fällt jemand zurück, schlägt Motograph
+                    einen sicheren Sammelpunkt vor &ndash; Tankstelle, Rastplatz oder Raststätte vor der Spitze.</p>
+                <div class="home-actions">
+                    <a class="btn-outline btn-outline--small" href="/app/gallery.html">Touren in der Galerie ansehen &rarr;</a>
+                </div>
+            </div>
+            <ul class="checklist">
+                <li><span><strong>Abgehängt-Warnung</strong> &ndash; ab 2,5&nbsp;km Abstand zur Spitze wird die ganze Gruppe informiert.</span></li>
+                <li><span><strong>Sammelpunkt per Tipp</strong> &ndash; der Tourguide setzt einen Pin, alle sehen ihre Ankunftszeit.</span></li>
+                <li><span><strong>Chat &amp; Erinnerungen</strong> &ndash; Push am Vortag und eine Stunde vor dem Start.</span></li>
+                <li><span><strong>Datensparsam</strong> &ndash; Live-Positionen werden nie gespeichert, nur während der Fahrt geteilt.</span></li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="home-cta">
+        <h3>Bereit für die nächste Kurve?</h3>
+        <p>Konto anlegen, Karte öffnen, losfahren. Kostenlos.</p>
+        <a class="btn-throttle" href="/oauth2/authorization/keycloak?register">
+            <span>Jetzt starten</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+    </section>
+</main>
+<footer class="site-footer">
+    <div class="site-footer__inner">
+        <div>
+            <a class="brand" href="/" aria-label="Motograph – Startseite">
+                <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+                <span class="brand-name">Moto<em>graph</em></span>
+            </a>
+            <p class="site-footer__tag">Dein Cockpit für Motorradtouren.</p>
+        </div>
+        <nav aria-label="Weitere Links">
+            <a href="/app/gallery.html">Routen-Galerie</a>
+            <a href="/app/impressum.html">Impressum</a>
+            <a href="/app/datenschutz.html">Datenschutz</a>
+        </nav>
+        <p>&copy; 2026 Motograph &middot; Kartendaten &copy; OpenStreetMap-Mitwirkende</p>
+    </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#070b14">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="32x32" href="/app/icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="/app/icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-title" content="Motograph">
+    <meta name="description" content="Datenschutzerklärung von Motograph.">
+    <meta name="robots" content="noindex">
+    <title>Datenschutz · Motograph</title>
+    <link rel="preload" href="/app/assets/fonts/barlow-condensed-latin-800-italic.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/app/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/app/styles.css">
+    <link rel="stylesheet" href="/app/mobile.css">
+    <link rel="stylesheet" href="/app/ui.css">
+</head>
+<body class="page-inner page-public" data-page="datenschutz">
+<header class="topbar">
+    <a class="brand" href="/" aria-label="Motograph – Startseite">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><defs><linearGradient id="mg-logo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f97316"/><stop offset="1" stop-color="#ef4444"/></linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+        <span class="brand-name">Moto<em>graph</em></span>
+    </a>
+    <div class="top-actions"><a class="nav-btn" href="/app/gallery.html">Galerie</a><a class="nav-btn" href="/oauth2/authorization/keycloak">Anmelden</a><a class="nav-btn primary" href="/oauth2/authorization/keycloak?register">Registrieren</a></div>
+</header>
+
+<header class="page-header">
+    <div class="page-header__inner">
+        <div class="page-header__copy">
+            <p class="stage-kicker">Rechtliches</p>
+            <h1>Daten&shy;schutz</h1>
+            <p class="page-header__lead">Welche Daten Motograph verarbeitet, wofür &ndash; und was bewusst nicht gespeichert wird.</p>
+        </div>
+    </div>
+</header>
+
+<main class="legal">
+    <article class="legal-card">
+        <p class="legal-note">Hinweis für den Betreiber: Bitte die gelb markierten Platzhalter ergänzen und den Text prüfen,
+            bevor Motograph öffentlich erreichbar ist. Diese Vorlage beschreibt die Datenverarbeitung der App, ersetzt aber
+            keine Rechtsberatung.</p>
+
+        <h2>1. Verantwortlicher</h2>
+        <address>
+            <span class="placeholder">[Vor- und Nachname]</span><br>
+            <span class="placeholder">[Straße und Hausnummer, PLZ Ort]</span><br>
+            E-Mail: <span class="placeholder">[E-Mail-Adresse]</span>
+        </address>
+
+        <h2>2. Kurz zusammengefasst</h2>
+        <ul>
+            <li>Für ein Konto speichern wir Benutzername, E-Mail-Adresse und ein Passwort (verschlüsselt, über Keycloak).</li>
+            <li>Deine Touren, Ausfahrten, Zusagen, Bewertungen und Chat-Nachrichten werden gespeichert, damit die App funktioniert.</li>
+            <li><strong>Live-Standorte werden nie dauerhaft gespeichert.</strong> Sie liegen nur im Arbeitsspeicher des Servers, solange
+                du sie teilst, und verfallen spätestens nach 5 Minuten.</li>
+            <li>Kein Tracking, keine Werbung, keine Analyse-Tools.</li>
+        </ul>
+
+        <h2>3. Konto und Anmeldung</h2>
+        <p>Die Anmeldung läuft über einen selbst betriebenen Keycloak-Server. Gespeichert werden Benutzername, E-Mail-Adresse,
+            das Passwort als Hash sowie technisch notwendige Sitzungs-Cookies. Rechtsgrundlage ist die Erfüllung des
+            Nutzungsverhältnisses (Art. 6 Abs. 1 lit. b DSGVO). Du kannst dein Konto jederzeit löschen lassen.</p>
+
+        <h2>4. Inhalte in der App</h2>
+        <h3>Routen und Ausfahrten</h3>
+        <p>Gespeichert werden die von dir geplanten oder importierten Routen (Punkte, Länge, Höhenmeter), Favoriten,
+            Bewertungen, Ausfahrten mit Termin, Treffpunkt und Beschreibung sowie deine Zusagen und Chat-Nachrichten.
+            Andere Teilnehmer einer Ausfahrt sehen deinen Benutzernamen, deine Zusage und deine Nachrichten.</p>
+        <h3>Teilen und Galerie</h3>
+        <p>Wenn du eine Route teilst, kann jeder mit dem Link die Route sehen. Veröffentlichst du sie in der Galerie, ist sie
+            mit deinem Benutzernamen öffentlich auffindbar. Mit &bdquo;Freigabe beenden&ldquo; nimmst du beides zurück.</p>
+
+        <h2>5. Standortdaten</h2>
+        <p>Standortdaten werden nur verarbeitet, wenn du sie im Browser freigibst:</p>
+        <ul>
+            <li><strong>Navigation und &bdquo;Unterwegs&ldquo;:</strong> Der Standort wird nur in deinem Browser verwendet.</li>
+            <li><strong>Gruppen-Livekarte:</strong> Während einer Ausfahrt wird deine Position an die anderen Teilnehmer
+                übertragen. Der Server hält sie nur im Arbeitsspeicher, nichts davon landet in der Datenbank.</li>
+            <li><strong>Andere Fahrer auf der Karte:</strong> Nur wenn du zustimmst und nur für die Personen, die du auswählst.
+                Die Position verfällt spätestens 5 Minuten nach dem Schließen der Karte. Deine Entscheidung (sichtbar ja/nein)
+                wird in deinem Konto gespeichert und lässt sich jederzeit ändern.</li>
+        </ul>
+        <p>Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO), die du jederzeit widerrufen kannst.</p>
+
+        <h2>6. Push-Benachrichtigungen</h2>
+        <p>Wenn du Erinnerungen aktivierst, speichern wir das Push-Abonnement deines Geräts. Die Nachrichten werden über den
+            Push-Dienst deines Browsers zugestellt (z.&nbsp;B. Google Firebase Cloud Messaging, Mozilla Push Service oder
+            Apple Push Notification Service). Beim Abmelden oder Deaktivieren wird das Abonnement gelöscht.</p>
+
+        <h2>7. Externe Dienste</h2>
+        <p>Für Karte, Suche, Routing und Wetter ruft Motograph Dienste Dritter auf. Dabei wird technisch bedingt deine
+            IP-Adresse an den jeweiligen Anbieter übertragen (Art. 6 Abs. 1 lit. f DSGVO; berechtigtes Interesse an einer
+            funktionierenden Kartenanwendung):</p>
+        <ul>
+            <li><strong>OpenStreetMap-Kartenkacheln und Nominatim-Adresssuche</strong>: OpenStreetMap Foundation, Vereinigtes Königreich
+                (<a href="https://osmfoundation.org/wiki/Privacy_Policy" target="_blank" rel="noreferrer">Datenschutz</a>)</li>
+            <li><strong>OpenTopoMap</strong> (topografische Karte, falls ausgewählt)</li>
+            <li><strong>Valhalla-Routing</strong>: FOSSGIS e.&nbsp;V., Deutschland; <strong>OSRM</strong>: Project OSRM</li>
+            <li><strong>Overpass API</strong> (Tankstellen, Rastplätze, Pässe): overpass-api.de und Spiegelserver</li>
+            <li><strong>Open-Meteo</strong> (Wetter, Höhendaten): Open-Meteo, Schweiz</li>
+            <li><strong>unpkg.com</strong> (Kartenbibliothek Leaflet): Cloudflare, Inc.</li>
+        </ul>
+        <p>Die Abfragen an Routing, Overpass, Open-Meteo und Nominatim schickt größtenteils der Motograph-Server, nicht dein Browser.
+            Schriften sind lokal eingebunden, es werden keine Google Fonts geladen. Der Link &bdquo;In Google Maps öffnen&ldquo;
+            führt erst nach deinem Klick zu Google.</p>
+
+        <h2>8. Speicher im Browser</h2>
+        <p>Für die Offline-Nutzung speichert der Browser Seiten, angesehene Kartenkacheln und die letzten Daten (z.&nbsp;B.
+            Routen) im Cache. Beim Abmelden werden die persönlichen Daten daraus gelöscht. Es werden keine Tracking-Cookies verwendet.</p>
+
+        <h2>9. Server-Protokolle</h2>
+        <p>Beim Aufruf speichert der Server technisch notwendige Protokolle (Zeitpunkt, aufgerufene Adresse, IP-Adresse,
+            Browser), um Fehler und Angriffe zu erkennen. Sie werden nach <span class="placeholder">[z. B. 14 Tagen]</span> gelöscht.</p>
+
+        <h2>10. Deine Rechte</h2>
+        <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und
+            Widerspruch (Art. 15&ndash;21 DSGVO) sowie auf Beschwerde bei einer Datenschutz-Aufsichtsbehörde. Schreib dazu
+            einfach an die oben genannte Adresse.</p>
+
+        <p class="legal-meta">Stand: November 2026</p>
+    </article>
+</main>
+<footer class="site-footer">
+    <div class="site-footer__inner">
+        <div>
+            <a class="brand" href="/" aria-label="Motograph – Startseite">
+                <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="url(#mg-logo)"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/><path d="M10.5 26.5c0-5.5 11.5-4.5 11.5-10.8S12 10.2 12 5.5" fill="none" stroke="#ef4444" stroke-width="1.1" stroke-dasharray="2.2 2.6" stroke-linecap="round"/></svg></span>
+                <span class="brand-name">Moto<em>graph</em></span>
+            </a>
+            <p class="site-footer__tag">Dein Cockpit für Motorradtouren.</p>
+        </div>
+        <nav aria-label="Weitere Links">
+            <a href="/app/gallery.html">Routen-Galerie</a>
+            <a href="/app/impressum.html">Impressum</a>
+            <a href="/app/datenschutz.html">Datenschutz</a>
+        </nav>
+        <p>&copy; 2026 Motograph &middot; Kartendaten &copy; OpenStreetMap-Mitwirkende</p>
+    </div>
+</footer>
+</body>
+</html>
