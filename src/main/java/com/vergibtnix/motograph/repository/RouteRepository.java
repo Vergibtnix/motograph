@@ -18,6 +18,10 @@ public interface RouteRepository extends JpaRepository<Route, Long> {
     /** Galerie: veroeffentlicht und (noch) geteilt */
     List<Route> findByPublishedTrueAndShareTokenIsNotNull();
 
+    List<Route> findByUserIdOrderByCreatedAtDesc(Long userId);
+
+    long countByUserId(Long userId);
+
     @Modifying
     @Query("update Route r set r.user = null where r.user.id = :userId")
     void detachUser(@Param("userId") Long userId);

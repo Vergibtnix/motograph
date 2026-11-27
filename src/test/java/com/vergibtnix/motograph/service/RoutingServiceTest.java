@@ -105,6 +105,31 @@ class RoutingServiceTest {
     }
 
     @Test
+    void osrmMotorwayExitCarriesNumberSignAndLanes() {
+        responseBody = """
+                {"code":"Ok","routes":[{"distance":12500,"duration":900,
+                  "geometry":{"coordinates":[[11.0,47.0],[11.0,47.05],[11.0,47.1]]},
+                  "legs":[{"steps":[
+                    {"maneuver":{"type":"depart","modifier":"straight","location":[11.0,47.0]},"name":"","ref":"A 9"},
+                    {"maneuver":{"type":"off ramp","modifier":"slight right","location":[11.0,47.05]},"name":"","ref":"",
+                     "exits":"67","destinations":"B 13: Garching, Eching",
+                     "intersections":[{"lanes":[
+                       {"indications":["straight"],"valid":false},
+                       {"indications":["straight"],"valid":false},
+                       {"indications":["slight right"],"valid":true}]}]},
+                    {"maneuver":{"type":"arrive","location":[11.0,47.1]},"name":"","ref":""}]}]}]}
+                """;
+
+        Step exit = routingService.calculate(START_END, new RoutingOptions(false, false)).steps().get(1);
+
+        assertThat(exit.sign()).isEqualTo("slight-right");
+        assertThat(exit.exitNumber()).isEqualTo("67");
+        assertThat(exit.toward()).isEqualTo("B 13 · Garching, Eching");
+        assertThat(exit.instruction()).isEqualTo("Ausfahrt 67 rechts nehmen Richtung Garching, Eching");
+        assertThat(exit.lanes()).extracting(RoutingService.Lane::valid).containsExactly(false, false, true);
+    }
+
+    @Test
     void osrmErrorCodeIsReported() {
         responseBody = """
                 {"code":"NoRoute","routes":[]}
@@ -143,6 +168,24 @@ class RoutingServiceTest {
         assertThat(result.geometry().get(2).get(1)).isCloseTo(47.1, within(1e-6));
         assertThat(result.steps()).extracting(Step::sign).containsExactly("depart", "right", "arrive");
         assertThat(result.steps().get(1).road()).isEqualTo("Hauptstrasse");
+    }
+
+    @Test
+    void valhallaExitSignIsParsed() {
+        Map<String, Object> exitManeuver = Map.of("type", 20, "instruction", "Nehmen Sie die Ausfahrt 67.",
+                "begin_shape_index", 1, "street_names", List.of(),
+                "sign", Map.of(
+                        "exit_number_elements", List.of(Map.of("text", "67")),
+                        "exit_branch_elements", List.of(Map.of("text", "B 13")),
+                        "exit_toward_elements", List.of(Map.of("text", "Garching"), Map.of("text", "Eching"))));
+        responseBody = valhallaResponse(trip(straight(), 11, 700, true, false, List.of(
+                maneuver(1, "Losfahren", 0, "A 9"), exitManeuver, maneuver(4, "Ziel", 100))));
+
+        Step exit = routingService.calculate(START_END, new RoutingOptions(false, true)).steps().get(1);
+
+        assertThat(exit.sign()).isEqualTo("slight-right");
+        assertThat(exit.exitNumber()).isEqualTo("67");
+        assertThat(exit.toward()).isEqualTo("B 13 · Garching, Eching");
     }
 
     @Test

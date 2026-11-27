@@ -6,12 +6,17 @@
 //  - Kartenkacheln: angesehene Kacheln werden gespeichert und offline wiederverwendet.
 //    Gezieltes Vorab-Laden ganzer Gebiete verbietet die OSM-Tile-Policy, daher nur "was man gesehen hat".
 
-const VERSION = "2026-11-18-2";
+const VERSION = "2026-11-23-2";
 const SHELL_CACHE = `motograph-shell-${VERSION}`;
 const API_CACHE = "motograph-api";
 const TILE_CACHE = "motograph-tiles";
 const MAX_TILES = 4000; // ca. 60-100 MB
 const TILE_HOSTS = [/(^|\.)tile\.openstreetmap\.org$/, /(^|\.)tile\.opentopomap\.org$/];
+// Vektorkarte (basemap.js): Kacheln, Schriften und Symbole aendern sich unter derselben Adresse nicht
+// -> wie Rasterkacheln behandeln. Stil und Kachel-Index (/styles/..., /planet) zeigen auf die jeweils
+// aktuelle Kachel-Version -> Netz zuerst, offline die letzte Fassung.
+const VECTOR_HOST = "tiles.openfreemap.org";
+const VECTOR_STATIC = /\.(pbf|png|json|webp)$/;
 const CDN_HOSTS = ["unpkg.com"];
 
 // Nur oeffentliche Dateien vorab laden (Seiten brauchen Login und kommen erst beim Besuch in den Cache)
@@ -26,12 +31,17 @@ const PRECACHE = [
     "/app/icons/icon-192.png",
     "/app/icons/favicon-32.png",
     "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
-    "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    "https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css",
+    "https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js",
+    "https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js"
 ];
 
 // Diese API-Antworten werden für offline gemerkt
 const CACHEABLE_API = [/^\/api\/me$/, /^\/api\/routes(\/overview|\/favorites|\/\d+)?$/, /^\/api\/rides(\/\d+)?$/,
-    /^\/api\/rides\/\d+\/comments$/];
+    /^\/api\/rides\/\d+\/comments$/,
+    // Profil (Reichweite in der Navigation), Fahrtenbuch und Clubs auch im Funkloch
+    /^\/api\/profile$/, /^\/api\/motorcycles$/, /^\/api\/trips(\/\d+)?$/, /^\/api\/clubs$/];
 
 self.addEventListener("install", (event) => {
     event.waitUntil((async () => {
@@ -108,6 +118,10 @@ self.addEventListener("fetch", (event) => {
 
     if (TILE_HOSTS.some((host) => host.test(url.hostname))) {
         event.respondWith(tile(request));
+        return;
+    }
+    if (url.hostname === VECTOR_HOST) {
+        event.respondWith(VECTOR_STATIC.test(url.pathname) ? tile(request) : networkFirst(request, TILE_CACHE, false));
         return;
     }
     if (CDN_HOSTS.includes(url.hostname)) {

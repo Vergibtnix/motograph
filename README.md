@@ -28,7 +28,10 @@ Eine nachvollziehbare Tour-Historie aufbauen, die spaeter auch fuer Teamfahrten 
   Ankunftszeit und automatischer Neuberechnung, wenn man von der Route abkommt.
   Zum Testen am PC `map.html?sim` aufrufen, dann wird die Route automatisch abgefahren.
   Auf dem Handy braucht der Standort HTTPS (oder `localhost`): siehe [HTTPS im Heimnetz](#https-im-heimnetz-handy).
-- Tankstellen, Raststaetten/Rastplaetze und Paesse entlang der Route bzw. im Kartenausschnitt (OpenStreetMap)
+- Tankstellen und Raststaetten/Rastplaetze entlang der Route bzw. im Kartenausschnitt (OpenStreetMap):
+  Marke, Kraftstoffe, Ausstattung (WC, Luft, Shop, Automat), Oeffnungszeiten mit "jetzt offen"
+  (`OpeningHours`), Liste nach Streckenkilometer, Klick fuegt sie als Zwischenstopp an der richtigen Stelle ein;
+  in der Navigation die naechste offene Tankstelle und Raststaette voraus
 - "Kurvig"-Modus: meidet Autobahnen und nimmt (bei Start + Ziel ohne Zwischenstopps) die kurvigste von bis zu
   drei Valhalla-Alternativen. Jede Route bekommt einen Kurvigkeits-Wert (Grad Richtungswechsel pro km, siehe
   `GeoUtils.curviness`): < 40 kaum Kurven, < 80 leicht kurvig, < 150 kurvig, darueber sehr kurvig
@@ -74,6 +77,37 @@ Eine nachvollziehbare Tour-Historie aufbauen, die spaeter auch fuer Teamfahrten 
   Die VAPID-Schluessel erzeugt der Server beim ersten Start und legt sie in der Tabelle `app_settings` ab;
   Kontaktadresse fuer die Push-Dienste ueber `MOTOGRAPH_PUSH_SUBJECT` (z.B. `mailto:du@example.org`).
   Beim Abmelden wird das Push-Abo des Geraets entfernt
+- Tour-Fahrplan: Route planen → Ausfahrt anlegen → Freunde einladen → gemeinsam fahren → Rueckblick.
+  Der Stepper erscheint auf dem Dashboard ("Deine naechste Tour"), an eigenen Ausfahrten und nach dem Speichern
+  einer Route; jeder Schritt verlinkt den naechsten (`rides.html?new=1&route=<id>&club=<id>` oeffnet das Formular vorbefuellt)
+- Onboarding (Dashboard): Checkliste "Los geht's" (Motorrad, erste Tour, Ausfahrt, Freunde einladen, erste Fahrt),
+  beim allerersten Besuch ein Willkommens-Fenster; Fortschritt ueber `GET /api/onboarding`, ausblenden mit `PUT /api/onboarding`
+- Rueckblick (`/app/trip.html?id=<trip>` bzw. `?ride=<ausfahrt>`): Navigation (⏺, standardmaessig an) und Live-Karte
+  ("Standort teilen") zeichnen die Fahrt auf (`recorder.js`, im Funkloch lokal gepuffert und spaeter nachgereicht).
+  Strecke, Fahrzeit, Ø/Max, Hoehenmeter, Kurvigkeit, Fotos (im Browser verkleinert, EXIF/GPS entfernt) und
+  "🌍 In der Galerie teilen" (Track wird als Route gespeichert und veroeffentlicht). Gruppen-Rueckblick zeigt alle
+  Fahrten einer Ausfahrt farbig auf einer Karte. Fahrtenbuch im Profil
+- Clubs (`/app/clubs.html`): feste Gruppen mit Einladungslink (`?join=<token>`), offene Clubs unter "Clubs entdecken",
+  Rollen Gruender/Admin/Mitglied, Routensammlung, Club-Ausfahrten (nur fuer Mitglieder sichtbar, alle werden automatisch
+  eingeladen), "Ganzen Club einladen" bei normalen Ausfahrten
+- Hinweise auf der Karte: 🏞 Aussicht, 🏍 Bikertreff, ⚠ Rollsplitt (14 Tage), ⛔ Gefahr (7 Tage), 🚧 Baustelle (30 Tage),
+  optional mit Foto. "Noch da" verlaengert, zwei "ist weg" beenden eine Warnung. In der Navigation: Ansage
+  ca. 1 km vorher, ⚠-Knopf meldet Gefahren mit einem Tipp. Blitzer bewusst nicht (in Deutschland duerfen Fahrer
+  Blitzer-Warner waehrend der Fahrt nicht benutzen, § 23 Abs. 1c StVO)
+- Profil (`/app/profile.html`, fremde: `?user=<id>`): Beschreibung, Fahrstil, Heimatort (nur fuer dich, Wetter-Tipp),
+  Statistik, Lieblingsrouten, Clubs, Motorraeder (Tank, Verbrauch, Standgeraeusch, km-Stand; Fahrten zaehlen automatisch dazu)
+- Wartungsbuch je Motorrad: Oel, Kette, Reifen, Inspektion, Bremsfluessigkeit, Pickerl (§57a), Batterie ... nach km und/oder
+  Monaten; "Erledigt" mit Datum/km/Kosten; Push-Erinnerung einmal bei "bald faellig" (30 Tage bzw. bis 500 km) und bei "faellig"
+- Tankreichweite: Planer zeigt noetige Tankstopps mit konkreten Tankstellen (15 % Reserve), die Navigation zaehlt
+  die Reichweite herunter (⛽, Tankstand antippen zum Einstellen) und warnt, wenn die letzte erreichbare Tankstelle naht
+- Wetter-Tipp (Dashboard): Wetter an 9 Punkten rund um den Heimatort (± 60 km, 10/13/16 Uhr) -> "Am Samstag ist es
+  im Sueden trocken" + 3 passende Runden aus eigenen, Lieblings- und Galerie-Routen (`GET /api/suggestions/weather`,
+  30 min Cache wegen Open-Meteo-Limit)
+- Saisonale Sperren (`src/main/resources/data/seasonal-closures.json`): Wintersperren grosser Paesse (Grossglockner,
+  Timmelsjoch, Stilfser Joch, Furka ...) und Tiroler Laerm-Fahrverbote (> 95 dB Standgeraeusch, z.B. Hahntennjoch)
+  am Abfahrtstag. `TourRoutingService` rechnet bei einem Treffer mit Valhalla-`exclude_polygons` neu (kleines
+  Kaestchen um die Kreuzungsstelle, der FOSSGIS-Server erlaubt max. 10 km Umfang) und meldet umfahrene bzw. nicht
+  umfahrbare Sperren. Termine sind Richtwerte, bitte jaehrlich pruefen
 - Routen erfassen (Name, Distanz, Hoehenmeter)
 - Routen als Favoriten merken
 - Dashboard mit Kennzahlen
@@ -145,6 +179,16 @@ Handy (gleiches WLAN):
 Aendert sich die IP (anderes WLAN), das Skript einfach erneut ausfuehren. Ohne `.env` laeuft alles wie
 bisher ueber `http://localhost`. Die Windows-Firewall muss eingehende Verbindungen auf 8443/8088 erlauben.
 
+## Karte
+
+- Grundkarte (`basemap.js`): Vektorkarte von [OpenFreeMap](https://openfreemap.org) (OSM-Daten, kostenlos, ohne
+  API-Schluessel), im Browser mit MapLibre gezeichnet und per `maplibre-gl-leaflet` in Leaflet eingebunden.
+  Stile „Straße“ (liberty) und „Nacht“ (dark), Beschriftungen auf Deutsch umgestellt (`name:de`).
+  Ohne WebGL automatisch die alten OSM-Rasterkacheln; Auswahl wird im Browser gemerkt.
+- Kleine Kartenvorschauen (Routenliste, Galerie) bleiben Raster: Browser erlauben nur ca. 16 WebGL-Karten pro Seite.
+- Navigation: Ausfahrtsnummer + Wegweiser (Valhalla `maneuver.sign`, OSRM `exits`/`destinations`), Fahrspuren
+  (nur OSRM, `intersections[].lanes`) und gelbe Ausfahrtsschilder entlang der Route.
+
 ## App installieren & offline (PWA)
 
 - `manifest.webmanifest` + Icons (`scripts/generate-icons.mjs` erzeugt sie neu) machen Motograph installierbar,
@@ -153,7 +197,7 @@ bisher ueber `http://localhost`. Die Windows-Firewall muss eingehende Verbindung
   - Seiten: zuerst aus dem Netz, im Funkloch die zuletzt geladene Version
   - CSS/JS/Icons: sofort aus dem Cache, im Hintergrund aktualisiert
   - `/api/me`, Routen und Ausfahrten: zuletzt geladene Antwort offline verfuegbar (wird beim Abmelden geloescht)
-  - Kartenkacheln: alle angesehenen Kacheln werden gespeichert (max. ca. 4000, aelteste fliegen raus).
+  - Kartenkacheln (Raster und Vektor von OpenFreeMap): alle angesehenen Kacheln werden gespeichert (max. ca. 4000, aelteste fliegen raus).
     Tipp: Route vor der Fahrt im WLAN einmal entlang zoomen. Gezieltes Vorab-Laden ganzer Gebiete ist ueber
     `tile.openstreetmap.org` laut [Tile-Policy](https://operations.osmfoundation.org/policies/tiles/) nicht erlaubt;
     dafuer braeuchte es einen eigenen Kachel-Server oder einen Anbieter, der das erlaubt
@@ -174,6 +218,10 @@ bisher ueber `http://localhost`. Die Windows-Firewall muss eingehende Verbindung
   CSRF-Ablauf genau wie in `app.js`, Login/Registrierung/Logout ueber Keycloak
 - `ForwardedHeadersTest`: hinter Caddy zeigen Login- und Logout-Weiterleitungen auf `https://<PC-IP>:8443`
 - `GeoUtilsTest`, `LiveRideServiceTest`: Kurvigkeit, wer ist abgehaengt
+- `SeasonalClosureServiceTest`: Sperrzeitraeume ueber den Jahreswechsel, Laerm-Fahrverbot nur fuer laute Motorraeder,
+  Neuberechnung mit Ausschlussflaeche (auch mehrfach), nicht umfahrbare Sperren
+- `MaintenanceDueTest`, `TrackMathTest`, `CommunityRulesTest`: Faelligkeit von Wartungen, Auswertung von GPS-Tracks
+  (Pausen, Spruenge, Vereinfachung), Hinweise (Ablauf, Stimmen), Foto-Typpruefung, Club-Sichtbarkeit und -Rollen, Wetter-Tipp
 
 ## API-Beispiele
 

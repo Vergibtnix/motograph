@@ -25,13 +25,27 @@ public class RoutingService {
      * curvy = kurvige Strecke bevorzugen (Valhalla kennt kein "kurvig"-Gewicht: Autobahnen werden gemieden
      * und aus den Alternativrouten die kurvigste genommen).
      */
-    public record RoutingOptions(boolean avoidMotorways, boolean avoidTolls, boolean curvy) {
+    public record RoutingOptions(boolean avoidMotorways, boolean avoidTolls, boolean curvy,
+                                 List<List<List<Double>>> excludePolygons) {
         public RoutingOptions(boolean avoidMotorways, boolean avoidTolls) {
             this(avoidMotorways, avoidTolls, false);
         }
 
+        public RoutingOptions(boolean avoidMotorways, boolean avoidTolls, boolean curvy) {
+            this(avoidMotorways, avoidTolls, curvy, List.of());
+        }
+
+        public RoutingOptions {
+            excludePolygons = excludePolygons == null ? List.of() : List.copyOf(excludePolygons);
+        }
+
+        /** Gleiche Optionen, aber diese Bereiche (geschlossene Ringe [lng, lat]) meiden, z.B. gesperrte Paesse */
+        public RoutingOptions excluding(List<List<List<Double>>> polygons) {
+            return new RoutingOptions(avoidMotorways, avoidTolls, curvy, polygons);
+        }
+
         boolean any() {
-            return avoidMotorways || avoidTolls || curvy;
+            return avoidMotorways || avoidTolls || curvy || !excludePolygons.isEmpty();
         }
     }
 
@@ -43,17 +57,32 @@ public class RoutingService {
      * Hoehenwerte sind 0 bzw. leer, wenn der Hoehendienst nicht erreichbar war.
      * hasMotorway/hasToll sind nur bekannt (nicht null), wenn ueber Valhalla geroutet wurde.
      * curviness = Grad Richtungsaenderung pro km (siehe GeoUtils.curviness).
+     * closures = saisonale Sperren auf bzw. nahe der Strecke (siehe SeasonalClosureService), sonst leer.
      */
     public record RoutingResult(double distanceKm, double durationMin, List<List<Double>> geometry,
                                 double elevationGain, double elevationLoss, List<List<Double>> elevationProfile,
-                                Boolean hasMotorway, Boolean hasToll, List<Step> steps, double curviness) {}
+                                Boolean hasMotorway, Boolean hasToll, List<Step> steps, double curviness,
+                                List<SeasonalClosureService.ClosureNotice> closures) {
+
+        public RoutingResult withClosures(List<SeasonalClosureService.ClosureNotice> notices) {
+            return new RoutingResult(distanceKm, durationMin, geometry, elevationGain, elevationLoss, elevationProfile,
+                    hasMotorway, hasToll, steps, curviness, List.copyOf(notices));
+        }
+    }
 
     /**
      * Ein Abbiegehinweis fuer die Navigation.
      * sign = depart, arrive, waypoint, straight, slight-left/right, left/right, sharp-left/right, uturn, roundabout
      * road = Strassenname/-nummer danach (kann leer sein), exit = Kreisverkehr-Ausfahrt (sonst null)
+     * exitNumber = Nummer der Autobahn-/Schnellstrassen-Ausfahrt ("12", "3a"), sonst null
+     * toward = Wegweiser-Text wie auf dem blauen/gruenen Schild ("A 9 · München, Nürnberg"), sonst null
+     * lanes = Fahrspuren an der Kreuzung von links nach rechts (nur OSRM liefert sie), sonst null
      */
-    public record Step(double lat, double lng, String sign, String instruction, String road, Integer exit) {}
+    public record Step(double lat, double lng, String sign, String instruction, String road, Integer exit,
+                       String exitNumber, String toward, List<Lane> lanes) {}
+
+    /** Eine Fahrspur: Pfeile darauf (left, slight left, straight, right, ...) und ob sie fuer das Manoever passt. */
+    public record Lane(List<String> indications, boolean valid) {}
 
     private record Route(double distanceKm, double durationMin, List<List<Double>> line,
                          Boolean hasMotorway, Boolean hasToll, List<Step> steps) {}
@@ -90,11 +119,11 @@ public class RoutingService {
         ElevationService.ElevationResult elevation = elevationService.profile(route.line());
         if (elevation == null) {
             return new RoutingResult(route.distanceKm(), route.durationMin(), route.line(), 0, 0, List.of(),
-                    route.hasMotorway(), route.hasToll(), route.steps(), curviness);
+                    route.hasMotorway(), route.hasToll(), route.steps(), curviness, List.of());
         }
         return new RoutingResult(route.distanceKm(), route.durationMin(), route.line(),
                 elevation.gain(), elevation.loss(), elevation.profile(),
-                route.hasMotorway(), route.hasToll(), route.steps(), curviness);
+                route.hasMotorway(), route.hasToll(), route.steps(), curviness, List.of());
     }
 
     private Route osrm(List<GeoPoint> points) {
@@ -138,12 +167,18 @@ public class RoutingService {
                 String modifier = maneuver.path("modifier").asText("straight");
                 String road = roadName(step.path("name").asText(""), step.path("ref").asText(""));
                 Integer exit = maneuver.hasNonNull("exit") ? maneuver.get("exit").asInt() : null;
+                // exits = ref des motorway_junction (Ausfahrtsnummer), destinations = Wegweiser ("A 9: München, Nürnberg")
+                String exitNumber = blankToNull(firstPart(step.path("exits").asText("")));
+                String toward = blankToNull(step.path("destinations").asText("").replaceFirst(":\\s*", " · "));
+                List<Lane> lanes = osrmLanes(step.path("intersections"));
 
                 // Unwichtiges bzw. schon im Kreisverkehr-Hinweis Enthaltenes weglassen
                 if (type.equals("depart") && legIndex > 0) continue;
                 if (type.equals("arrive") && !lastLeg) type = "waypoint";
                 if (type.equals("notification") || type.equals("exit roundabout") || type.equals("exit rotary")) continue;
                 if ((type.equals("new name") || type.equals("use lane")) && modifier.equals("straight")) continue;
+                // Spuren nur zeigen, wenn nicht alle passen (sonst ist das Bild ohne Aussage)
+                if (!hasRestrictedLanes(lanes)) lanes = null;
 
                 String sign = switch (type) {
                     case "depart" -> "depart";
@@ -155,6 +190,8 @@ public class RoutingService {
                     default -> signFromModifier(modifier);
                 };
                 String onto = road.isEmpty() ? "" : " auf " + road;
+                String exitLabel = exitNumber == null ? "Ausfahrt" : "Ausfahrt " + exitNumber;
+                String direction = toward == null ? onto : " Richtung " + towardPlaces(toward);
                 String instruction = switch (type) {
                     case "depart" -> "Losfahren" + onto;
                     case "arrive" -> "Ziel erreicht";
@@ -163,17 +200,58 @@ public class RoutingService {
                             ? "Im Kreisverkehr die " + exit + ". Ausfahrt nehmen" + onto
                             : "In den Kreisverkehr einfahren" + onto;
                     case "merge" -> "Einfädeln" + onto;
-                    case "on ramp" -> "Auffahrt" + side(modifier) + " nehmen" + onto;
-                    case "off ramp" -> "Ausfahrt" + side(modifier) + " nehmen" + onto;
-                    case "fork" -> "An der Gabelung" + side(modifier) + " halten" + onto;
+                    case "on ramp" -> "Auffahrt" + side(modifier) + " nehmen" + direction;
+                    case "off ramp" -> exitLabel + side(modifier) + " nehmen" + direction;
+                    case "fork" -> "An der Gabelung" + side(modifier) + " halten" + direction;
                     default -> modifierText(modifier) + onto;
                 };
 
                 JsonNode location = maneuver.path("location");
-                steps.add(new Step(location.get(1).asDouble(), location.get(0).asDouble(), sign, instruction, road, exit));
+                steps.add(new Step(location.get(1).asDouble(), location.get(0).asDouble(), sign, instruction, road, exit,
+                        exitNumber, toward, lanes));
             }
         }
         return steps;
+    }
+
+    /**
+     * Spuren am Manoeverpunkt. OSRM legt sie an die erste Kreuzung des Schritts; liegt dort keine,
+     * die letzte Kreuzung davor mit Spurinfo (bei "off ramp" steht sie oft erst am Abzweig).
+     */
+    private static List<Lane> osrmLanes(JsonNode intersections) {
+        if (!intersections.isArray()) return null;
+        for (JsonNode intersection : intersections) {
+            JsonNode lanes = intersection.path("lanes");
+            if (!lanes.isArray() || lanes.isEmpty()) continue;
+            List<Lane> result = new ArrayList<>();
+            for (JsonNode lane : lanes) {
+                List<String> indications = new ArrayList<>();
+                for (JsonNode indication : lane.path("indications")) indications.add(indication.asText());
+                result.add(new Lane(indications, lane.path("valid").asBoolean(false)));
+            }
+            return result.size() >= 2 ? result : null;
+        }
+        return null;
+    }
+
+    private static boolean hasRestrictedLanes(List<Lane> lanes) {
+        return lanes != null && lanes.stream().anyMatch(lane -> !lane.valid());
+    }
+
+    /** "A 9 · München, Nürnberg" -> "München, Nürnberg" fuer die Ansage */
+    private static String towardPlaces(String toward) {
+        int dot = toward.indexOf(" · ");
+        return dot >= 0 ? toward.substring(dot + 3) : toward;
+    }
+
+    /** OSRM trennt mehrere Werte mit ";" */
+    private static String firstPart(String value) {
+        int semicolon = value.indexOf(';');
+        return (semicolon >= 0 ? value.substring(0, semicolon) : value).trim();
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static String roadName(String name, String ref) {
@@ -226,6 +304,9 @@ public class RoutingService {
         request.put("units", "kilometers");
         request.put("directions_type", "maneuvers");
         request.put("language", "de-DE");
+        if (!options.excludePolygons().isEmpty()) {
+            request.put("exclude_polygons", options.excludePolygons());
+        }
         // Valhalla liefert Alternativen nur fuer Start + Ziel ohne Zwischenstopps
         boolean alternates = options.curvy() && points.size() == 2;
         if (alternates) {
@@ -324,10 +405,28 @@ public class RoutingService {
             String instruction = destination && !lastLeg ? "Zwischenstopp erreicht" : maneuver.path("instruction").asText("");
             Integer exit = maneuver.hasNonNull("roundabout_exit_count") ? maneuver.get("roundabout_exit_count").asInt() : null;
 
+            // Wegweiser: Ausfahrtsnummer, Strassennummern (A 9) und Ziele (München)
+            JsonNode signNode = maneuver.path("sign");
+            String exitNumber = blankToNull(signTexts(signNode.path("exit_number_elements"), " "));
+            String branch = signTexts(signNode.path("exit_branch_elements"), " / ");
+            String places = signTexts(signNode.path("exit_toward_elements"), ", ");
+            if (places.isEmpty()) places = signTexts(signNode.path("exit_name_elements"), ", ");
+            String toward = blankToNull(branch.isEmpty() || places.isEmpty() ? branch + places : branch + " · " + places);
+
             List<Double> point = shape.get(shapeIndex);
-            steps.add(new Step(point.get(1), point.get(0), sign, instruction, road, exit));
+            steps.add(new Step(point.get(1), point.get(0), sign, instruction, road, exit, exitNumber, toward, null));
         }
         return steps;
+    }
+
+    /** Valhalla-Schildelemente [{ "text": ... }] verbinden (hoechstens 3, mehr passt auf kein Schild) */
+    private static String signTexts(JsonNode elements, String separator) {
+        List<String> texts = new ArrayList<>();
+        for (JsonNode element : elements) {
+            String text = element.path("text").asText("").trim();
+            if (!text.isEmpty() && !texts.contains(text) && texts.size() < 3) texts.add(text);
+        }
+        return String.join(separator, texts);
     }
 
     // Ohne Timeouts wartet HttpURLConnection bei einem haengenden Server unbegrenzt

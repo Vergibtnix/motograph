@@ -123,6 +123,8 @@ function sendRaw(lat, lng, speed, heading, accuracy) {
 function sendPosition(coords) {
     const { latitude: lat, longitude: lng, speed, heading, accuracy } = coords;
     const now = Date.now();
+    // Fahrt für den Gruppen-Rückblick aufzeichnen (recorder.js), unabhängig von der Sende-Drosselung
+    if (window.motoRecorder?.status().active) window.motoRecorder.add(coords, now);
     const last = group.lastSent;
     const moved = last.lat == null ? Infinity : haversineKm(last.lat, last.lng, lat, lng);
     if (now - last.at < GROUP_SEND_MS && moved < GROUP_SEND_MOVE_KM) return;
@@ -169,8 +171,9 @@ function toggleSharing() {
         );
     }
     keepScreenOn();
+    window.motoRecorder?.start({ rideId: group.rideId });
     renderShareButton();
-    setStatus("Dein Standort wird mit der Gruppe geteilt.", "ok");
+    setStatus("Dein Standort wird mit der Gruppe geteilt – deine Fahrt wird für den Rückblick aufgezeichnet.", "ok");
 }
 
 function stopSharing() {
@@ -182,6 +185,24 @@ function stopSharing() {
     group.wakeLock = null;
     renderShareButton();
     setStatus("Standort wird nicht mehr geteilt.", "ok");
+    finishRecording();
+}
+
+/** Aufzeichnung beenden und auf den Gruppen-Rückblick verweisen */
+async function finishRecording() {
+    if (!window.motoRecorder?.status().active) return;
+    try {
+        const trip = await window.motoRecorder.stop();
+        if (!trip) return;
+        const status = byId("global-status");
+        if (status) {
+            status.className = "status ok";
+            status.innerHTML = `✓ Fahrt aufgezeichnet (${trip.distanceKm.toFixed(1)} km). `
+                + `<a href="/app/trip.html?ride=${group.rideId}">📸 Zum Gruppen-Rückblick</a>`;
+        }
+    } catch (error) {
+        setStatus(`Fahrt offline gespeichert, wird nachgereicht (${error.message}).`, "error");
+    }
 }
 
 function renderShareButton() {
@@ -675,11 +696,7 @@ function initGroupMap() {
     const map = L.map("live-map", { zoomControl: false }).setView([47.4, 11.3], 8);
     L.control.zoom({ position: "topright" }).addTo(map);
     L.control.scale({ position: "bottomright", imperial: false }).addTo(map);
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        crossOrigin: true,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
-    }).addTo(map);
+    window.motoBasemap(map, { position: "topright", topo: false });
     // Wer selbst schiebt, will nicht mehr automatisch mitgezogen werden
     map.on("dragstart", () => setFollow(false));
     map.on("click", onMapClick);

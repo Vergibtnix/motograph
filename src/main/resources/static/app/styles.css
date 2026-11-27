@@ -1787,28 +1787,203 @@ button {
     transform: none;
 }
 
-.poi-marker {
-    width: 26px;
-    height: 26px;
-    border-radius: 999px;
+/* Runde Marker wie bei Google Maps: Tankstelle blau, Raststätte orange, Rastplatz grün, geschlossen grau */
+.poi-icon {
+    background: none;
+    border: 0;
+}
+
+.poi-pin {
     display: grid;
     place-items: center;
-    font-size: 0.85rem;
-    background: #fff;
-    border: 2px solid #0f172a;
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 5px;
+    border-radius: 999px;
+    border: 2px solid #fff;
+    background: #1a73e8;
+    color: #fff;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
-.poi-marker.pass {
-    background: #fef3c7;
-    border-color: #b45309;
+.poi-pin svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
-.poi-marker.services,
-.poi-marker.rest_area {
-    background: #dcfce7;
-    border-color: #15803d;
+.poi-pin.services { background: #ea580c; }
+.poi-pin.rest_area { background: #16a34a; }
+.poi-pin.closed { background: #94a3b8; }
+
+/* Markenname unter dem Marker, erst ab Straßenzoom (Klasse am Kartencontainer) */
+.poi-pin__label {
+    position: absolute;
+    top: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: 700 0.68rem/1.2 "Inter", system-ui, sans-serif;
+    color: #1e3a8a;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+    pointer-events: none;
 }
+
+.hide-poi-labels .poi-pin__label,
+body.drive-active .poi-pin__label {
+    display: none;
+}
+
+.poi-popup-wrap .leaflet-popup-content {
+    margin: 0.7rem 0.85rem;
+}
+
+.poi-popup {
+    display: grid;
+    gap: 0.3rem;
+    font: 0.84rem/1.35 "Inter", system-ui, sans-serif;
+    color: #0f172a;
+}
+
+.poi-popup strong {
+    font-size: 0.98rem;
+}
+
+.poi-popup small {
+    color: #64748b;
+}
+
+.poi-status {
+    font-weight: 700;
+}
+
+.poi-status.open { color: #15803d; }
+.poi-status.closed { color: #b91c1c; }
+
+.poi-popup__hours,
+.poi-popup__route {
+    color: #334155;
+    overflow-wrap: anywhere;
+}
+
+.poi-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+}
+
+.poi-chip {
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 0.74rem;
+    font-weight: 600;
+}
+
+.poi-chip.fuel {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.poi-popup__add {
+    margin-top: 0.25rem;
+    padding: 0.45rem 0.6rem;
+    border: 0;
+    border-radius: 8px;
+    background: #f97316;
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.poi-popup__add:hover {
+    background: #ea580c;
+}
+
+/* Liste im Seitenpanel */
+.poi-list {
+    display: grid;
+    gap: 0.3rem;
+    max-height: 320px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.poi-list[hidden] {
+    display: none;
+}
+
+.poi-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.45rem 0.55rem;
+    border: 1px solid rgba(148, 163, 184, 0.18);
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.45);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.poi-row:hover,
+.poi-row:focus-visible {
+    border-color: rgba(249, 115, 22, 0.6);
+}
+
+.poi-row .poi-pin {
+    width: 26px;
+    height: 26px;
+}
+
+.poi-row__text {
+    min-width: 0;
+}
+
+.poi-row__text b,
+.poi-row__text small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poi-row__text b {
+    font-size: 0.86rem;
+}
+
+.poi-row__text small {
+    font-size: 0.74rem;
+    color: #94a3b8;
+}
+
+.poi-row__where {
+    display: grid;
+    justify-items: end;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #e2e8f0;
+    font-variant-numeric: tabular-nums;
+}
+
+.poi-row__where i {
+    font-style: normal;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.poi-row__where i.open { color: #4ade80; }
+.poi-row__where i.closed { color: #f87171; }
 
 .route-options {
     display: flex;
@@ -2395,6 +2570,108 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
     display: none;
 }
 
+/* Wegweiser (blau wie auf der Autobahn) mit gelber Ausfahrtsnummer */
+.drive-banner__sign {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 1.1rem 0.75rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: 10px;
+    background: #1d4ed8;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.drive-banner__sign[hidden],
+.drive-exitno[hidden],
+.drive-lanes[hidden] {
+    display: none;
+}
+
+.drive-exitno {
+    flex: none;
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    background: #facc15;
+    color: #111827;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.drive-toward {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.drive-toward:empty {
+    display: none;
+}
+
+/* Fahrspuren: passende hell, andere gedimmt */
+.drive-lanes {
+    display: flex;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.4rem 1.1rem;
+    background: rgba(0, 0, 0, 0.28);
+}
+
+.drive-lane {
+    width: 34px;
+    height: 34px;
+    padding: 3px;
+    border-radius: 6px;
+    opacity: 0.35;
+}
+
+.drive-lane.on {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.drive-lane svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Ausfahrtsnummern entlang der Route auf der Karte */
+.exit-marker {
+    background: none;
+    border: 0;
+}
+
+.hide-exits .exit-marker {
+    display: none;
+}
+
+/* Nullgroßer Halter im Ankerpunkt: wird in der Fahreransicht um den Punkt aufrecht gedreht */
+.exit-marker > span {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+}
+
+.exit-marker > span > b {
+    position: absolute;
+    left: 0;
+    bottom: 8px;
+    transform: translateX(-50%);
+    padding: 0.1rem 0.4rem;
+    border-radius: 5px;
+    background: #facc15;
+    color: #111827;
+    border: 1.5px solid #111827;
+    font: 800 0.75rem/1.2 "Inter", system-ui, sans-serif;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
 .drive-then__icon svg {
     display: block;
     width: 24px;
@@ -2411,6 +2688,39 @@ body.drive-active .leaflet-marker-icon:not(.drive-me) > * {
 
 .drive-alert[hidden] {
     display: none;
+}
+
+/* Nächste Tankstelle / Raststätte */
+.drive-pois {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.4rem;
+}
+
+.drive-pois[hidden] {
+    display: none;
+}
+
+.drive-poi {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 260px;
+    padding: 0.3rem 0.75rem 0.3rem 0.3rem;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.88);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+    font-size: 0.88rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.drive-poi .poi-pin {
+    width: 24px;
+    height: 24px;
+    padding: 4px;
 }
 
 .drive-side {

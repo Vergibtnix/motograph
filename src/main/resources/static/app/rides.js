@@ -17,7 +17,9 @@ const rides = {
     users: null,          // alle Fahrer (für Einladungen), erst bei Bedarf geladen
     openInvite: null,     // rideId mit aufgeklapptem Einladen-Bereich
     inviteSelection: new Set(),
-    inviteFilter: ""
+    inviteFilter: "",
+    clubs: [],            // meine Clubs (Club-Ausfahrten, ganzen Club einladen)
+    prefill: null         // aus ?new=1&route=ID&club=ID: Formular gleich öffnen
 };
 
 const CHAT_POLL_MS = 20000;
@@ -62,6 +64,47 @@ async function loadRouteOptions() {
         option.value = String(route.id);
         select.appendChild(option);
     });
+}
+
+async function loadClubOptions() {
+    try {
+        rides.clubs = await fetchJson("/api/clubs");
+    } catch {
+        rides.clubs = [];
+    }
+    const select = byId("ride-club");
+    if (!select) return;
+    select.innerHTML = '<option value="">Offen für alle Fahrer</option>';
+    rides.clubs.forEach((club) => {
+        const option = el("option", null, `👥 Nur für ${club.name} (${club.memberCount} Mitglieder)`);
+        option.value = String(club.id);
+        select.appendChild(option);
+    });
+    byId("ride-club-row").hidden = !rides.clubs.length;
+}
+
+function renderClubHint() {
+    const hint = byId("ride-club-hint");
+    if (hint) hint.hidden = !byId("ride-club")?.value;
+}
+
+/** ?new=1&route=ID&club=ID (aus Karte, Club-Seite oder Onboarding): Formular gleich vorbereitet öffnen */
+function openPrefilledForm() {
+    const prefill = rides.prefill;
+    if (!prefill) return;
+    rides.prefill = null;
+    openRideForm();
+    if (prefill.route && rides.routes.some((r) => r.id === prefill.route)) {
+        byId("ride-route").value = String(prefill.route);
+        const route = rides.routes.find((r) => r.id === prefill.route);
+        if (!byId("ride-title").value && route?.name) byId("ride-title").value = route.name;
+        renderMeetingHit();
+    }
+    if (prefill.club && rides.clubs.some((c) => c.id === prefill.club)) {
+        byId("ride-club").value = String(prefill.club);
+    }
+    renderClubHint();
+    setStatus("Schritt 2 von 5: Termin und Treffpunkt festlegen – danach lädst du deine Leute ein.", "");
 }
 
 /** Wetter am Treffpunkt zur Startzeit, für alle kommenden Ausfahrten in einer Anfrage */
@@ -155,6 +198,19 @@ function rideCard(ride) {
 
     const main = el("div", "ride-card__main");
     main.appendChild(el("h3", "ride-card__title", ride.title));
+    if (ride.clubName) {
+        const club = el("a", "club-badge", `👥 ${ride.clubName}`);
+        club.href = `/app/clubs.html?club=${ride.clubId}`;
+        club.title = "Club-Ausfahrt – nur Mitglieder sehen sie";
+        main.appendChild(club);
+    }
+    // Wo steht die Tour im Fahrplan? (nur für die eigene Planung)
+    if (ride.mine && !rides.past) {
+        const flow = rideFlowState(ride);
+        const wrap = el("div", "ride-card__flow");
+        wrap.innerHTML = tourFlowHtml({ ...flow, compact: true });
+        main.appendChild(wrap);
+    }
 
     const meta = el("ul", "ride-card__meta");
     const start = rideStart(ride);
@@ -245,6 +301,15 @@ function rideCard(ride) {
         if (ride.liveCount) live.classList.add("on");
         actions.appendChild(live);
     }
+    // Rückblick: ab dem Start (Fahrten, Fotos und Statistik der Gruppe)
+    const takesPart = ride.mine || ride.myStatus === "YES" || ride.myStatus === "MAYBE";
+    if (takesPart && ride.startsAt <= Date.now() + 3600000) {
+        const recap = el("a", `nav-btn ride-card__recap${rides.past ? " primary" : ""}`, "📸 Rückblick");
+        recap.href = `/app/trip.html?ride=${ride.id}`;
+        recap.title = "Gefahrene Strecken, Fotos und Statistik der Gruppe";
+        actions.appendChild(recap);
+    }
+
     const chatOpen = rides.openChats.has(ride.id);
     const chat = el("button", `ride-card__chat${chatOpen ? " active" : ""}`,
         ride.commentCount ? `💬 Chat (${ride.commentCount})` : "💬 Chat");
@@ -305,6 +370,23 @@ function invitePanel(ride) {
     const head = el("div", "ride-invite__head");
     head.appendChild(el("strong", null, "Wen möchtest du einladen?"));
     panel.appendChild(head);
+
+    // Ganze Clubs mit einem Klick einladen
+    if (rides.clubs.length) {
+        const clubs = el("div", "ride-invite__clubs");
+        rides.clubs.forEach((club) => {
+            const button = el("button", "chip", `👥 Ganzen Club einladen: ${club.name} (${club.memberCount})`);
+            button.type = "button";
+            button.dataset.inviteClub = String(club.id);
+            button.dataset.ride = String(ride.id);
+            clubs.appendChild(button);
+        });
+        panel.appendChild(clubs);
+    } else {
+        const tip = el("p", "map-hint");
+        tip.innerHTML = 'Tipp: Mit einem <a href="/app/clubs.html?new=1">Club</a> lädst du deine feste Gruppe künftig mit einem Klick ein.';
+        panel.appendChild(tip);
+    }
 
     if (!rides.users) {
         panel.appendChild(el("p", "map-hint", "Fahrer werden geladen…"));
@@ -442,6 +524,18 @@ async function sendInvites(rideId) {
         rides.inviteSelection = new Set();
         renderRides();
         setStatus(`${userIds.length === 1 ? "Einladung" : `${userIds.length} Einladungen`} verschickt.`, "ok");
+    } catch (error) {
+        setStatus(`Einladen fehlgeschlagen: ${error.message}`, "error");
+    }
+}
+
+async function inviteClub(rideId, clubId) {
+    try {
+        const updated = await fetchJson(`/api/rides/${rideId}/invitations/club/${clubId}`, { method: "POST" });
+        replaceRide(updated);
+        renderRides();
+        const club = rides.clubs.find((c) => c.id === clubId);
+        setStatus(`Alle Mitglieder von ${club?.name || "deinem Club"} sind eingeladen.`, "ok");
     } catch (error) {
         setStatus(`Einladen fehlgeschlagen: ${error.message}`, "error");
     }
@@ -731,6 +825,8 @@ function openRideForm(ride = null) {
     byId("ride-title").value = ride?.title || "";
     byId("ride-date").value = toLocalInputValue(ride?.startsAt ?? defaultRideDate());
     byId("ride-route").value = ride?.route ? String(ride.route.id) : "";
+    if (byId("ride-club")) byId("ride-club").value = ride?.clubId ? String(ride.clubId) : "";
+    renderClubHint();
     byId("ride-meeting").value = ride?.meetingPoint || "";
     byId("ride-description").value = ride?.description || "";
     renderMeetingHit();
@@ -804,19 +900,28 @@ async function submitRide(event) {
         meetingPoint: meeting?.label || typed || null,
         meetingLat: meeting?.lat ?? null,
         meetingLng: meeting?.lng ?? null,
-        routeId
+        routeId,
+        clubId: byId("ride-club")?.value ? Number(byId("ride-club").value) : null
     };
 
     const editing = rides.editingId;
     try {
-        await fetchJson(editing ? `/api/rides/${editing}` : "/api/rides", {
+        const saved = await fetchJson(editing ? `/api/rides/${editing}` : "/api/rides", {
             method: editing ? "PUT" : "POST",
             body: JSON.stringify(payload)
         });
         closeRideForm();
-        setStatus(editing ? "Ausfahrt gespeichert." : "Ausfahrt angelegt – du bist automatisch dabei.", "ok");
         if (rides.past && startsAt > Date.now()) setRidesFilter(false);
         else await loadRides();
+        if (editing) {
+            setStatus("Ausfahrt gespeichert.", "ok");
+        } else if (saved.clubId) {
+            setStatus(`Ausfahrt angelegt – alle Mitglieder von ${saved.clubName} sind eingeladen.`, "ok");
+        } else {
+            // Fahrplan Schritt 3: gleich den Einladen-Bereich öffnen
+            setStatus("Ausfahrt angelegt – du bist automatisch dabei. Schritt 3: Lade jetzt deine Leute ein.", "ok");
+            if (!rides.past) toggleInvite(saved.id);
+        }
     } catch (error) {
         setStatus(`Speichern fehlgeschlagen: ${error.message}`, "error");
     }
@@ -847,6 +952,10 @@ async function onRidesClick(event) {
     }
     if (target.dataset.inviteSend) {
         sendInvites(Number(target.dataset.inviteSend));
+        return;
+    }
+    if (target.dataset.inviteClub) {
+        inviteClub(Number(target.dataset.ride), Number(target.dataset.inviteClub));
         return;
     }
     if (target.dataset.inviteAll) {
@@ -925,10 +1034,16 @@ function initRides() {
     byId("rides-push")?.addEventListener("click", togglePush);
     renderPushButton();
 
-    const focus = Number(new URLSearchParams(window.location.search).get("ride"));
-    if (focus) rides.focusRide = focus;
+    byId("ride-club")?.addEventListener("change", renderClubHint);
 
-    loadRouteOptions();
+    const params = new URLSearchParams(window.location.search);
+    const focus = Number(params.get("ride"));
+    if (focus) rides.focusRide = focus;
+    if (params.has("new")) {
+        rides.prefill = { route: Number(params.get("route")) || null, club: Number(params.get("club")) || null };
+    }
+
+    Promise.all([loadRouteOptions(), loadClubOptions()]).then(openPrefilledForm);
     loadRides();
 }
 

@@ -29,6 +29,8 @@ public class UserService {
     private final PushSubscriptionRepository pushRepository;
     private final MapPresenceService presenceService;
     private final RideInvitationRepository invitationRepository;
+    private final RideService rideService;
+    private final UserDataService userDataService;
 
     public UserService(UserRepository userRepository,
                        RouteRepository routeRepository,
@@ -39,7 +41,11 @@ public class UserService {
                        RideCommentRepository commentRepository,
                        PushSubscriptionRepository pushRepository,
                        MapPresenceService presenceService,
-                       RideInvitationRepository invitationRepository) {
+                       RideInvitationRepository invitationRepository,
+                       RideService rideService,
+                       UserDataService userDataService) {
+        this.rideService = rideService;
+        this.userDataService = userDataService;
         this.presenceService = presenceService;
         this.invitationRepository = invitationRepository;
         this.commentRepository = commentRepository;
@@ -67,6 +73,8 @@ public class UserService {
 
     @Transactional
     public void deleteUser(Long id) {
+        // Profil, Motorraeder, Fahrten, Fotos, Hinweise, Clubs
+        userDataService.deleteAll(id);
         ratingRepository.deleteByUserId(id);
         favoriteRepository.deleteByUserId(id);
         participantRepository.deleteByUserId(id);
@@ -76,10 +84,7 @@ public class UserService {
         presenceService.forgetUser(id);
         // Ausfahrten ohne Organisator ergeben keinen Sinn -> mit allen Zusagen und Kommentaren loeschen
         for (Ride ride : rideRepository.findByOrganizerId(id)) {
-            participantRepository.deleteByRideId(ride.getId());
-            invitationRepository.deleteByRideId(ride.getId());
-            commentRepository.deleteByRideId(ride.getId());
-            rideRepository.delete(ride);
+            rideService.deleteWithData(ride);
         }
         routeRepository.detachUser(id);
         userRepository.deleteById(id);

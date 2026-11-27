@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="de">
 <head>
     <meta charset="UTF-8">
@@ -16,8 +16,10 @@
     <link rel="preload" href="/app/assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/app/styles.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" integrity="sha384-Nq6PQ+9vJPvw7U/VfDELyrWoGQMsy0gi6QShhaSrGzkpF5KkM40csg2leky+YMTd" crossorigin=""/>
     <link rel="stylesheet" href="/app/mobile.css">
     <link rel="stylesheet" href="/app/ui.css">
+    <link rel="stylesheet" href="/app/community.css">
 </head>
 <body data-page="map" class="page-map">
 <header class="topbar">
@@ -100,6 +102,8 @@
                 <label class="toggle"><input type="checkbox" id="avoid-toll"> 💶 Ohne Maut</label>
                 <label class="toggle toggle--curvy" title="Meidet Autobahnen und nimmt die kurvigste Alternative (bei Start + Ziel ohne Zwischenstopps)">
                     <input type="checkbox" id="curvy"> 〰 Kurvig</label>
+                <label class="toggle" title="Wintersperren von Pässen und Lärm-Fahrverbote (z.B. Tirol, über 95 dB Standgeräusch) am Abfahrtstag umfahren">
+                    <input type="checkbox" id="seasonal" checked> 🏔 Saisonale Sperren</label>
             </div>
             <p id="route-options-info" class="poi-info warn" hidden></p>
 
@@ -152,7 +156,9 @@
                 <article><span>Höhenmeter</span><strong id="map-elevation">-</strong></article>
                 <article title="Richtungswechsel pro Kilometer"><span>Kurven</span><strong id="map-curviness">-</strong></article>
                 <article><span>Wetter</span><strong id="map-weather">-</strong></article>
+                <article title="Reichweite deines Hauptmotorrads (Profil)"><span>Tank</span><strong id="map-fuel">-</strong></article>
             </div>
+            <p id="fuel-info" class="poi-info" hidden></p>
 
             <div class="weather-box">
                 <label class="weather-box__depart">🕘 Abfahrt
@@ -170,10 +176,12 @@
             <div class="poi-box">
                 <div class="poi-box__toggles">
                     <label class="toggle"><input type="checkbox" id="poi-fuel" checked> ⛽ Tankstellen</label>
-                    <label class="toggle"><input type="checkbox" id="poi-rest" checked> ☕ Raststätten</label>
-                    <label class="toggle"><input type="checkbox" id="poi-pass" checked> ⛰ Pässe</label>
+                    <label class="toggle"><input type="checkbox" id="poi-rest" checked> ☕ Raststätten &amp; Rastplätze</label>
+                    <label class="toggle" title="Tankstellen ohne Öffnungszeiten in OpenStreetMap bleiben sichtbar"><input type="checkbox" id="poi-open"> 🕘 Nur jetzt geöffnet</label>
+                    <label class="toggle" title="Aussichtspunkte, Bikertreffs und Gefahrenstellen von anderen Fahrern"><input type="checkbox" id="notes-toggle" checked> 📍 Hinweise von Fahrern</label>
                 </div>
                 <p id="poi-info" class="poi-info" hidden></p>
+                <ol id="poi-list" class="poi-list" hidden aria-label="Tankstellen und Raststätten"></ol>
             </div>
 
             <label>Routenname
@@ -191,7 +199,11 @@
             <div class="map-actions gpx-actions" role="group" aria-label="GPX">
                 <button type="button" id="gpx-import" title="GPX-Datei von Kurviger, Calimoto, Garmin, TomTom … laden">📂 GPX laden</button>
                 <button type="button" id="gpx-export" disabled title="Route als GPX für Navi, TomTom MyDrive oder Garmin">⬇ GPX</button>
+                <button type="button" id="note-add" title="Aussichtspunkt, Bikertreff oder Gefahrenstelle (z.B. Rollsplitt) für andere Fahrer markieren">📍 Hinweis setzen</button>
             </div>
+
+            <!-- Nächster Schritt im Tour-Fahrplan (nach dem Speichern bzw. nach einer aufgezeichneten Fahrt) -->
+            <div id="tour-flow-map" class="flow-card" hidden></div>
 
             <p id="global-status" class="status" role="status" aria-live="polite"></p>
 
@@ -248,15 +260,43 @@
                     <small id="drive-instruction"></small>
                 </div>
             </div>
+            <!-- Wegweiser wie auf dem Autobahnschild: Ausfahrtsnummer + Richtung -->
+            <div class="drive-banner__sign" id="drive-sign" hidden>
+                <span class="drive-exitno" id="drive-exitno" hidden></span>
+                <span class="drive-toward" id="drive-toward"></span>
+            </div>
+            <div class="drive-lanes" id="drive-lanes" hidden aria-label="Fahrspuren"></div>
             <div class="drive-banner__then" id="drive-then" hidden>
                 <span>Dann</span><span class="drive-then__icon" id="drive-then-icon" aria-hidden="true"></span>
             </div>
         </div>
 
         <div class="drive-alert" id="drive-alert" hidden></div>
+        <!-- Gefahrenstelle voraus bzw. Tankwarnung (map-extras.js) -->
+        <div class="drive-warn" id="drive-warn" role="alert" hidden></div>
+        <!-- Nächste Tankstelle / Raststätte auf der Route -->
+        <div class="drive-pois" id="drive-pois" hidden></div>
+        <div class="drive-fuel-row">
+            <button type="button" class="drive-fuel" id="drive-fuel" hidden aria-haspopup="true" title="Reichweite – tippen, um den Tankstand einzustellen">⛽ –</button>
+            <div class="drive-menu" id="drive-fuel-menu" hidden role="menu" aria-label="Tankstand">
+                <span>Wie voll ist der Tank?</span>
+                <button type="button" data-fuel="1" role="menuitem">Voll</button>
+                <button type="button" data-fuel="0.75" role="menuitem">¾</button>
+                <button type="button" data-fuel="0.5" role="menuitem">½</button>
+                <button type="button" data-fuel="0.25" role="menuitem">¼</button>
+            </div>
+        </div>
         </div>
 
         <div class="drive-side">
+            <button type="button" id="drive-record" title="Fahrt aufzeichnen (für Rückblick und Fahrtenbuch)" aria-pressed="false">⏺</button>
+            <button type="button" id="drive-report" title="Gefahrenstelle hier melden" aria-haspopup="true">⚠</button>
+            <div class="drive-menu drive-menu--side" id="drive-report-menu" hidden role="menu" aria-label="Gefahr melden">
+                <span>Hier melden:</span>
+                <button type="button" data-report="GRAVEL" role="menuitem">Rollsplitt</button>
+                <button type="button" data-report="HAZARD" role="menuitem">Gefahr (Öl, Schlagloch …)</button>
+                <button type="button" data-report="ROADWORK" role="menuitem">Baustelle</button>
+            </div>
             <button type="button" id="drive-mute" title="Sprachansagen an/aus" aria-pressed="false">🔊</button>
             <button type="button" id="drive-compass" title="Fahrtrichtung oben / Norden oben">🧭</button>
             <button type="button" id="drive-zoom-in" title="Hineinzoomen">+</button>
@@ -275,11 +315,59 @@
             </div>
             <button type="button" id="drive-overview" class="drive-overview" title="Ganze Route zeigen">Übersicht</button>
         </footer>
-        <p class="drive-attrib">&copy; OpenStreetMap-Mitwirkende</p>
+        <p class="drive-attrib">OpenFreeMap &copy; OpenMapTiles &copy; OpenStreetMap-Mitwirkende</p>
     </section>
+
+    <!-- Hinweis für andere Fahrer setzen (map-extras.js) -->
+    <dialog id="note-dialog" class="share-dialog note-dialog" aria-labelledby="note-title">
+        <form method="dialog" class="share-dialog__inner" id="note-form">
+            <header class="share-dialog__head">
+                <h3 id="note-title">📍 Hinweis setzen</h3>
+                <button type="button" class="share-dialog__close" id="note-cancel" aria-label="Abbrechen">✕</button>
+            </header>
+            <fieldset class="note-types">
+                <legend>Was ist hier?</legend>
+                <label><input type="radio" name="note-type" value="VIEWPOINT" checked><span>🏞 Aussicht</span></label>
+                <label><input type="radio" name="note-type" value="MEETUP"><span>🏍 Bikertreff</span></label>
+                <label><input type="radio" name="note-type" value="GRAVEL"><span>⚠ Rollsplitt</span></label>
+                <label><input type="radio" name="note-type" value="HAZARD"><span>⛔ Gefahr</span></label>
+                <label><input type="radio" name="note-type" value="ROADWORK"><span>🚧 Baustelle</span></label>
+            </fieldset>
+            <label class="note-field">Überschrift
+                <input type="text" id="note-title-input" maxlength="80" required placeholder="z.B. Rollsplitt in der Kehre nach dem Tunnel">
+            </label>
+            <label class="note-field">Details (optional)
+                <textarea id="note-text" rows="3" maxlength="500" placeholder="Was sollten andere wissen?"></textarea>
+            </label>
+            <label class="note-field" id="note-days-row" hidden>Gilt für
+                <select id="note-days">
+                    <option value="3">3 Tage</option>
+                    <option value="7">1 Woche</option>
+                    <option value="14" selected>2 Wochen</option>
+                    <option value="30">1 Monat</option>
+                    <option value="90">3 Monate</option>
+                </select>
+            </label>
+            <label class="note-field">Foto (optional)
+                <input type="file" id="note-photo" accept="image/*">
+            </label>
+            <p class="share-dialog__hint">Hinweise sehen alle angemeldeten Fahrer. Gefahrenstellen verschwinden automatisch,
+                wenn niemand sie bestätigt. Fotos werden verkleinert, Standortdaten aus dem Foto entfernt.</p>
+            <p class="status" id="note-status" role="status" aria-live="polite"></p>
+            <div class="presence-actions">
+                <button type="button" id="note-cancel-2">Abbrechen</button>
+                <button type="submit" class="primary" id="note-submit">Hinweis speichern</button>
+            </div>
+        </form>
+    </dialog>
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js" integrity="sha384-GfxBM9x46BaAFxtCq39Fxir8fNZ4VDnwgfi6Kzi5/F1tAFsm0amuuV8kd+Pxzuf/" crossorigin="" defer></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.3/leaflet-maplibre-gl.js" integrity="sha384-LIxE/QjpJKC2A91yD40ZisdYtFbgAjl58jqpo9/MUZNgwhqsTfzwrTlqv6nDdzzB" crossorigin="" defer></script>
+<script src="/app/basemap.js" defer></script>
 <script src="/app/app.js" defer></script>
+<script src="/app/recorder.js" defer></script>
+<script src="/app/map-extras.js" defer></script>
 </body>
 </html>

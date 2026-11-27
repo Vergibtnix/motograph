@@ -78,6 +78,12 @@ public class RideController {
         return ResponseEntity.ok(rideService.invite(id, request.userIds()));
     }
 
+    /** Alle Mitglieder eines Clubs einladen */
+    @PostMapping("/{id}/invitations/club/{clubId}")
+    public ResponseEntity<RideView> inviteClub(@PathVariable Long id, @PathVariable Long clubId) {
+        return ResponseEntity.ok(rideService.inviteClub(id, clubId));
+    }
+
     @DeleteMapping("/{id}/invitations/{userId}")
     public ResponseEntity<RideView> uninvite(@PathVariable Long id, @PathVariable Long userId) {
         return ResponseEntity.ok(rideService.uninvite(id, userId));

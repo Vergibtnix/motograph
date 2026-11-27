@@ -22,4 +22,11 @@ public class ApiErrorAdvice {
         return ResponseEntity.status(e.getStatusCode()).headers(e.getHeaders())
                 .body(new ApiError(e.getStatusCode().value(), error, e.getReason()));
     }
+
+    /** Foto groesser als spring.servlet.multipart.max-file-size */
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiError> tooLarge(org.springframework.web.multipart.MaxUploadSizeExceededException e) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(new ApiError(413, HttpStatus.PAYLOAD_TOO_LARGE.getReasonPhrase(), "Die Datei ist zu groß (max. 5 MB)."));
+    }
 }

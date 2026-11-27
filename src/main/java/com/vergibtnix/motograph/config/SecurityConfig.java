@@ -34,7 +34,7 @@ public class SecurityConfig {
                         // Startseite entscheidet selbst (Willkommen oder Dashboard), Infoseiten sind oeffentlich
                         .requestMatchers("/", "/app/welcome.html", "/app/impressum.html", "/app/datenschutz.html").permitAll()
                         // Geteilte Routen: Link funktioniert auch ohne Konto (Token im Link ist das Geheimnis)
-                        .requestMatchers("/app/share.html", "/app/share.js", "/api/share/*", "/api/share/*/gpx").permitAll()
+                        .requestMatchers("/app/share.html", "/app/share.js", "/app/basemap.js","/api/share/*", "/api/share/*/gpx").permitAll()
                         // Galerie: nur veroeffentlichte Routen, ebenfalls ohne Konto
                         .requestMatchers("/app/gallery.html", "/app/gallery.js", "/api/gallery").permitAll()
                         // PWA: Manifest und Icons laedt der Browser ohne Cookies, den Service Worker auch beim Update

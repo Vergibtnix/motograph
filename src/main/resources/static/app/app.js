@@ -30,6 +30,18 @@ function escapeHtml(value) {
     })[char]);
 }
 
+/**
+ * Ereignisse für Erweiterungen (map-extras.js, recorder.js): "moto:drive-start", "moto:drive-stop",
+ * "moto:drive-position", "moto:drive-render", "moto:drive-route", "moto:route-changed", "moto:route-saved"
+ */
+function motoEmit(name, detail = {}) {
+    try {
+        window.dispatchEvent(new CustomEvent(`moto:${name}`, { detail }));
+    } catch (error) {
+        console.warn(`moto:${name}`, error);
+    }
+}
+
 // ---------- Leerzustaende ----------
 
 const EMPTY_ICONS = {
@@ -55,6 +67,92 @@ function emptyStateHtml({ icon = "route", title, text = "", actions = [] }) {
         ${text ? `<p class="empty-state__text">${escapeHtml(text)}</p>` : ""}
         ${buttons ? `<div class="empty-state__actions">${buttons}</div>` : ""}
     </div>`;
+}
+
+/**
+ * Foto vor dem Hochladen verkleinern (längste Seite max. 1600 px) und als JPEG neu speichern.
+ * Dabei fallen alle EXIF-Daten weg, auch der GPS-Ort, an dem das Foto gemacht wurde.
+ */
+async function resizeImage(file, maxSize = 1600, quality = 0.82) {
+    if (!file || !file.type.startsWith("image/")) throw new Error("Bitte ein Bild auswählen.");
+    let source;
+    if ("createImageBitmap" in window) {
+        source = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => null);
+    }
+    if (!source) {
+        source = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error("Bild konnte nicht gelesen werden."));
+            img.src = URL.createObjectURL(file);
+        });
+    }
+    const width = source.width || source.naturalWidth;
+    const height = source.height || source.naturalHeight;
+    const scale = Math.min(1, maxSize / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext("2d").drawImage(source, 0, 0, canvas.width, canvas.height);
+    source.close?.();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (!blob) throw new Error("Bild konnte nicht umgewandelt werden.");
+    return blob;
+}
+
+/** Foto verkleinern und an url hochladen (POST multipart, Feld "file") */
+async function uploadPhoto(url, file, caption = "") {
+    const blob = await resizeImage(file);
+    const form = new FormData();
+    form.append("file", blob, "foto.jpg");
+    if (caption) form.append("caption", caption);
+    return fetchForm(url, form);
+}
+
+// ---------- Tour-Fahrplan: Route planen -> Ausfahrt -> Einladen -> Fahren -> Rückblick ----------
+
+const TOUR_FLOW = [
+    { key: "plan", icon: "🗺", label: "Route planen" },
+    { key: "ride", icon: "📅", label: "Ausfahrt anlegen" },
+    { key: "invite", icon: "✉", label: "Freunde einladen" },
+    { key: "go", icon: "📡", label: "Gemeinsam fahren" },
+    { key: "recap", icon: "📸", label: "Rückblick" }
+];
+
+/** done = erledigte Schritte (Set/Array von keys), current = aktueller Schritt */
+function tourFlowHtml({ done = [], current = null, compact = false } = {}) {
+    const finished = new Set(done);
+    const items = TOUR_FLOW.map((step, index) => {
+        const cls = finished.has(step.key) ? "done" : step.key === current ? "current" : "";
+        const mark = finished.has(step.key) ? "✓" : String(index + 1);
+        return `<li class="tour-flow__step ${cls}"${step.key === current ? ' aria-current="step"' : ""}>`
+            + `<span class="tour-flow__dot" aria-hidden="true">${mark}</span>`
+            + `<span class="tour-flow__label">${compact ? "" : `${step.icon} `}${escapeHtml(step.label)}</span></li>`;
+    }).join("");
+    return `<ol class="tour-flow${compact ? " tour-flow--compact" : ""}" aria-label="Tour-Fahrplan">${items}</ol>`;
+}
+
+/** Wo steht eine Ausfahrt im Fahrplan? (für Ausfahrten-Karte und Dashboard) */
+function rideFlowState(ride, now = Date.now()) {
+    const done = ["ride"];
+    if (ride.route) done.push("plan");
+    const others = (ride.participants || []).filter((p) => p.userId !== ride.organizer?.id && p.status !== "NO").length;
+    if ((ride.invited || []).length || others) done.push("invite");
+    const startsIn = ride.startsAt - now;
+    let current;
+    if (startsIn < -12 * 3600000) {
+        done.push("go");
+        current = "recap";
+    } else if (startsIn < 6 * 3600000) {
+        current = "go";
+    } else if (!done.includes("plan")) {
+        current = "plan";
+    } else if (!done.includes("invite")) {
+        current = "invite";
+    } else {
+        current = "go";
+    }
+    return { done, current };
 }
 
 function toFixedNumber(value, decimals = 1) {
@@ -492,6 +590,8 @@ function clearLine() {
         planner.line.remove();
         planner.line = null;
     }
+    planner.exitMarkers?.remove();
+    planner.exitMarkers = null;
 }
 
 function drawLine(geometry, fit = true) {
@@ -503,6 +603,8 @@ function drawLine(geometry, fit = true) {
         weight: 5,
         opacity: 0.92
     }).addTo(planner.map);
+    // Ausfahrtsnummern der berechneten Route (gespeicherte Routen haben keine Abbiegehinweise)
+    if (planner.result?.geometry === geometry) planner.exitMarkers = exitMarkers(planner.result.steps).addTo(planner.map);
 
     if (fit) planner.map.fitBounds(planner.line.getBounds(), { padding: [40, 40] });
 }
@@ -560,6 +662,7 @@ function routeChanged() {
     renderTripCard();
     loadPois();
     scheduleWeather();
+    motoEmit("route-changed", { result: planner.result });
 }
 
 // ---------- Wetter unterwegs (Open-Meteo über /api/weather) ----------
@@ -752,11 +855,19 @@ function renderWeather(message = "") {
 
 // ---------- Streckenoptionen (Autobahn / Maut) ----------
 
+/**
+ * Optionen für /api/routing/calculate. departAt (Tag der Fahrt) und noiseDb (Standgeräusch des
+ * Hauptmotorrads, setzt map-extras.js in planner.bike) entscheiden über saisonale Sperren.
+ */
 function routingOptions() {
+    const depart = byId("depart-at") ? departureTime() : Date.now();
     return {
         avoidMotorways: byId("avoid-motorway")?.checked ?? false,
         avoidTolls: byId("avoid-toll")?.checked ?? false,
-        curvy: byId("curvy")?.checked ?? false
+        curvy: byId("curvy")?.checked ?? false,
+        seasonal: byId("seasonal")?.checked ?? true,
+        departAt: Number.isFinite(depart) ? depart : Date.now(),
+        noiseDb: planner.bike?.noiseDb ?? null
     };
 }
 
@@ -766,6 +877,7 @@ function restoreRoutingOptions() {
         if (byId("avoid-motorway")) byId("avoid-motorway").checked = Boolean(saved.avoidMotorways);
         if (byId("avoid-toll")) byId("avoid-toll").checked = Boolean(saved.avoidTolls);
         if (byId("curvy")) byId("curvy").checked = Boolean(saved.curvy);
+        if (byId("seasonal")) byId("seasonal").checked = saved.seasonal !== false;
     } catch {
         // ohne gespeicherte Einstellung einfach mit allem rechnen
     }
@@ -773,7 +885,8 @@ function restoreRoutingOptions() {
 
 function saveRoutingOptions() {
     try {
-        localStorage.setItem(ROUTE_OPTIONS_KEY, JSON.stringify(routingOptions()));
+        const { avoidMotorways, avoidTolls, curvy, seasonal } = routingOptions();
+        localStorage.setItem(ROUTE_OPTIONS_KEY, JSON.stringify({ avoidMotorways, avoidTolls, curvy, seasonal }));
     } catch {
         // nicht schlimm, gilt dann nur für diese Sitzung
     }
@@ -796,6 +909,17 @@ function renderRouteOptionsInfo() {
     if (result && options.curvy && planner.stops.filter(hasCoords).length > 2) {
         lines.push("〰 Mit Zwischenstopps werden nur Autobahnen gemieden. Für die kurvigste Variante Start und Ziel ohne Stopps planen oder eine Rundtour erzeugen.");
     }
+    // Saisonale Sperren (Wintersperre, Lärm-Fahrverbot) am geplanten Fahrtag
+    (result?.closures || []).forEach((closure) => {
+        const what = closure.kind === "NOISE" ? "🔇" : "❄";
+        if (closure.avoided) {
+            lines.push(`${what} ${closure.name} umfahren: ${closure.note} (${closure.season}).`);
+        } else if (closure.noiseUnknown) {
+            lines.push(`${what} ${closure.name}: ${closure.note}. Trag im Profil das Standgeräusch deines Motorrads ein, dann umfährt Motograph das bei Bedarf.`);
+        } else if (closure.onRoute) {
+            lines.push(`⚠ ${closure.name} ist am Fahrtag voraussichtlich gesperrt (${closure.note}, ${closure.season}) – ließ sich nicht umfahren.`);
+        }
+    });
 
     info.hidden = lines.length === 0;
     info.textContent = lines.join(" ");
@@ -929,41 +1053,107 @@ function wireElevationPanel() {
     chart.addEventListener("pointerleave", hideElevationHover);
 }
 
-// ---------- Tankstellen, Raststätten & Pässe ----------
+// ---------- Tankstellen, Raststätten & Rastplätze ----------
+
+const POI_SVG = {
+    // Zapfsäule
+    fuel: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 3h8a1 1 0 0 1 1 1v7h1a2 2 0 0 1 2 2v4a1 1 0 0 0 2 0V9.4l-2.7-2.7 1.4-1.4 3 3c.2.2.3.4.3.7V17a3 3 0 0 1-6 0v-4h-1v8H4V4a1 1 0 0 1 1-1zm1 2v5h6V5H6z"/></svg>',
+    // Tasse
+    services: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 8h13v5a6 6 0 0 1-6 6H10a6 6 0 0 1-6-6V8zm13 1h1.5a2.5 2.5 0 0 1 0 5H17v-2h1.5a.5.5 0 0 0 0-1H17V9zM3 20h16v2H3v-2zM8 2c1 1.2 1 2.3 0 3.5M12 2c1 1.2 1 2.3 0 3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    // P
+    rest_area: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 3h6.5a5.5 5.5 0 0 1 0 11H10v7H7V3zm3 3v5h3.5a2.5 2.5 0 0 0 0-5H10z"/></svg>'
+};
 
 const POI_STYLE = {
-    fuel: { icon: "⛽", name: "Tankstelle" },
-    services: { icon: "☕", name: "Raststätte" },
-    rest_area: { icon: "🅿", name: "Rastplatz" },
-    pass: { icon: "⛰", name: "Pass" }
+    fuel: { name: "Tankstelle", plural: "Tankstellen" },
+    services: { name: "Raststätte", plural: "Raststätten" },
+    rest_area: { name: "Rastplatz", plural: "Rastplätze" }
 };
 
 // Darunter wäre der Ausschnitt zu groß für eine Overpass-Abfrage
-const AREA_POI_MIN_ZOOM = 12;
+const AREA_POI_MIN_ZOOM = 11;
+// So viele Einträge zeigt die Liste ohne Route (nach Entfernung zur Kartenmitte)
+const AREA_POI_LIST_MAX = 15;
 
-function poiIcon(type) {
+function poiTitle(poi) {
+    return poi.name || poi.brand || POI_STYLE[poi.type]?.name || "Halt";
+}
+
+function poiKey(poi) {
+    return `${poi.type}:${poi.lat.toFixed(5)}:${poi.lng.toFixed(5)}`;
+}
+
+function poiIcon(poi) {
+    const closed = poi.openNow === false ? " closed" : "";
+    const label = poi.brand || poi.name;
     return L.divIcon({
-        className: "",
-        html: `<div class="poi-marker ${type}">${POI_STYLE[type].icon}</div>`,
-        iconSize: [26, 26],
-        iconAnchor: [13, 13]
+        className: "poi-icon",
+        html: `<div class="poi-pin ${poi.type}${closed}">${POI_SVG[poi.type] || ""}</div>`
+            + (label ? `<span class="poi-pin__label">${escapeHtml(label)}</span>` : ""),
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
     });
 }
 
-function poiVisible(type) {
-    if (type === "fuel") return byId("poi-fuel").checked;
-    if (type === "pass") return byId("poi-pass").checked;
-    return byId("poi-rest").checked;
+function poiVisible(poi) {
+    const typeOn = poi.type === "fuel" ? byId("poi-fuel").checked : byId("poi-rest").checked;
+    if (!typeOn) return false;
+    // "Nur geöffnet": unbekannte Öffnungszeiten nicht ausblenden, die meisten Tankstellen haben keine Angabe
+    return !(byId("poi-open")?.checked && poi.openNow === false);
+}
+
+function poiStatusHtml(poi) {
+    if (poi.openNow === true) {
+        return `<span class="poi-status open">● ${poi.openingHours === "24/7" ? "24 h geöffnet" : "Jetzt geöffnet"}</span>`;
+    }
+    if (poi.openNow === false) return '<span class="poi-status closed">● Jetzt geschlossen</span>';
+    return "";
+}
+
+function poiRouteText(poi) {
+    if (poi.km == null) return "";
+    const off = poi.offKm ?? 0;
+    const side = off < 0.15 ? "direkt an der Strecke" : `${formatDriveDistance(off)} neben der Strecke`;
+    return `km ${toFixedNumber(poi.km, 0)} · ${side}`;
+}
+
+function poiChips(values, cls) {
+    return (values || []).length
+        ? `<div class="poi-chips">${values.map((v) => `<span class="${cls}">${escapeHtml(v)}</span>`).join("")}</div>`
+        : "";
+}
+
+function poiPopupHtml(poi) {
+    const title = poiTitle(poi);
+    const typeName = POI_STYLE[poi.type]?.name || "";
+    const brand = poi.brand && poi.brand !== title ? ` · ${escapeHtml(poi.brand)}` : "";
+    const hours = poi.openingHours && poi.openingHours !== "24/7"
+        ? `<div class="poi-popup__hours">🕘 ${escapeHtml(poi.openingHours)}</div>` : "";
+    const route = poiRouteText(poi);
+    const canAdd = !drive.active && planner.stops.filter(hasCoords).length >= 1;
+    return `<div class="poi-popup">
+        <strong>${escapeHtml(title)}</strong>
+        <small>${typeName}${brand}</small>
+        ${poiStatusHtml(poi)}
+        ${hours}
+        ${poiChips(poi.fuels, "poi-chip fuel")}
+        ${poiChips(poi.features, "poi-chip")}
+        ${route ? `<div class="poi-popup__route">${route}</div>` : ""}
+        ${canAdd ? '<button type="button" class="poi-popup__add" data-poi-add>➕ Als Zwischenstopp</button>' : ""}
+    </div>`;
 }
 
 function renderPois() {
     if (!planner.map) return;
     if (!planner.poiLayer) planner.poiLayer = L.layerGroup().addTo(planner.map);
     planner.poiLayer.clearLayers();
+    planner.poiMarkers = new Map();
 
     const info = byId("poi-info");
+    const list = byId("poi-list");
     const alongRoute = Boolean(planner.result);
     const data = alongRoute ? planner.poiResult : planner.areaPois.result;
+    if (list) list.innerHTML = "";
     if (!data) return;
 
     if (!data.available) {
@@ -974,40 +1164,155 @@ function renderPois() {
         return;
     }
 
-    data.pois
-        .filter((poi) => poiVisible(poi.type))
-        .forEach((poi) => {
-            const style = POI_STYLE[poi.type];
-            const ele = poi.type === "pass" && poi.ele ? ` (${Math.round(poi.ele)} m)` : "";
-            const km = poi.km != null ? ` · km ${toFixedNumber(poi.km)}` : "";
-            L.marker([poi.lat, poi.lng], { icon: poiIcon(poi.type), keyboard: false })
-                .bindTooltip(`${style.icon} ${poi.name || style.name}${ele}${km}`, { direction: "top", offset: [0, -12] })
-                .addTo(planner.poiLayer);
-        });
+    const visible = data.pois.filter(poiVisible);
+    visible.forEach((poi) => {
+        const marker = L.marker([poi.lat, poi.lng], { icon: poiIcon(poi), keyboard: false })
+            .bindTooltip(poiTitle(poi), { direction: "top", offset: [0, -14] })
+            .bindPopup(() => poiPopupHtml(poi), { className: "poi-popup-wrap", maxWidth: 260, offset: [0, -8] })
+            .on("popupopen", (event) => {
+                event.popup.getElement()?.querySelector("[data-poi-add]")?.addEventListener("click", () => {
+                    planner.map.closePopup();
+                    addPoiAsStop(poi);
+                });
+            })
+            .addTo(planner.poiLayer);
+        planner.poiMarkers.set(poiKey(poi), marker);
+    });
+    renderPoiList(visible, alongRoute);
+    updateDrivePois();
 
     const count = (...types) => data.pois.filter((p) => types.includes(p.type)).length;
     const fuelCount = count("fuel");
     const restCount = count("services", "rest_area");
-    const passCount = count("pass");
+    const openCount = data.pois.filter((p) => p.type === "fuel" && p.openNow === true).length;
+    const openText = openCount ? ` (${openCount} jetzt offen)` : "";
 
+    info.hidden = false;
     if (!alongRoute) {
-        info.hidden = false;
         info.className = "poi-info";
-        info.textContent = `${fuelCount} Tankstellen · ${restCount} Raststätten/Rastplätze im Kartenausschnitt`;
+        info.textContent = `${fuelCount} Tankstellen${openText} · ${restCount} Raststätten/Rastplätze im Kartenausschnitt`;
         return;
     }
 
     const gap = data.longestFuelGap;
-    const parts = [`${fuelCount} Tankstellen`, `${restCount} Raststätten/Rastplätze`, `${passCount} ${passCount === 1 ? "Pass" : "Pässe"}`];
-
-    info.hidden = false;
+    const parts = `${fuelCount} Tankstellen${openText} · ${restCount} Raststätten/Rastplätze`;
     if (gap && gap.lengthKm >= 150) {
         info.className = "poi-info warn";
-        info.textContent = `⚠ Zwischen km ${Math.round(gap.fromKm)} und km ${Math.round(gap.toKm)} keine Tankstelle (${Math.round(gap.lengthKm)} km) – vorher volltanken! · ${parts.join(" · ")}`;
+        info.textContent = `⚠ Zwischen km ${Math.round(gap.fromKm)} und km ${Math.round(gap.toKm)} keine Tankstelle (${Math.round(gap.lengthKm)} km) – vorher volltanken! · ${parts}`;
     } else {
         info.className = "poi-info";
-        info.textContent = `${parts.join(" · ")} entlang der Route${gap ? ` · max. ${Math.round(gap.lengthKm)} km ohne Tankstelle` : ""}`;
+        info.textContent = `${parts} entlang der Route${gap ? ` · max. ${Math.round(gap.lengthKm)} km ohne Tankstelle` : ""}`;
     }
+}
+
+/** Liste unter den Schaltern: entlang der Route nach km, sonst die nächsten zur Kartenmitte */
+function renderPoiList(pois, alongRoute) {
+    const list = byId("poi-list");
+    if (!list) return;
+
+    let items = pois;
+    if (!alongRoute) {
+        const center = planner.map.getCenter();
+        items = pois
+            .map((poi) => ({ ...poi, distKm: haversineKm(center.lat, center.lng, poi.lat, poi.lng) }))
+            .sort((a, b) => a.distKm - b.distKm)
+            .slice(0, AREA_POI_LIST_MAX);
+    }
+    list.hidden = items.length === 0;
+
+    list.innerHTML = items.map((poi) => {
+        const where = alongRoute ? `km ${toFixedNumber(poi.km, 0)}` : formatDriveDistance(poi.distKm);
+        const status = poi.openNow === true ? '<i class="open">offen</i>' : poi.openNow === false ? '<i class="closed">zu</i>' : "";
+        const detail = [poi.brand && poi.brand !== poiTitle(poi) ? poi.brand : "", (poi.fuels || []).join(", ")]
+            .filter(Boolean).join(" · ");
+        return `<li><button type="button" class="poi-row" data-poi="${escapeHtml(poiKey(poi))}">
+            <span class="poi-pin ${poi.type}${poi.openNow === false ? " closed" : ""}">${POI_SVG[poi.type] || ""}</span>
+            <span class="poi-row__text"><b>${escapeHtml(poiTitle(poi))}</b>${detail ? `<small>${escapeHtml(detail)}</small>` : ""}</span>
+            <span class="poi-row__where">${where}${status}</span>
+        </button></li>`;
+    }).join("");
+
+    list.querySelectorAll("[data-poi]").forEach((button) => button.addEventListener("click", () => {
+        const marker = planner.poiMarkers.get(button.dataset.poi);
+        if (!marker) return;
+        planner.map.setView(marker.getLatLng(), Math.max(planner.map.getZoom(), 15));
+        marker.openPopup();
+        // Auf dem Handy liegt die Liste unter der Karte -> zur Karte springen
+        if (window.matchMedia("(max-width: 900px)").matches) byId("tour-map")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }));
+}
+
+/** Index des Routenpunkts, der (lat, lng) am nächsten liegt, ab Index from (vorwärts, wichtig bei Rundtouren) */
+function nearestRouteIndex(geometry, lat, lng, from = 0) {
+    let best = Infinity;
+    let bestIndex = from;
+    for (let i = from; i < geometry.length; i++) {
+        const d = haversineKm(lat, lng, geometry[i][1], geometry[i][0]);
+        if (d < best) {
+            best = d;
+            bestIndex = i;
+        }
+    }
+    return bestIndex;
+}
+
+/** Tankstelle/Raststätte an der passenden Stelle der Route als Zwischenstopp einfügen */
+function addPoiAsStop(poi) {
+    const stop = { ...newStop(poiTitle(poi)), lat: poi.lat, lng: poi.lng };
+    const stops = planner.stops;
+    const geometry = planner.result?.geometry;
+    let index = Math.max(1, stops.length - 1); // ohne Route: vor das Ziel
+
+    if (geometry?.length && poi.km != null) {
+        const poiIndex = nearestRouteIndex(geometry, poi.lat, poi.lng);
+        let from = 0;
+        for (let i = 0; i < stops.length; i++) {
+            if (!hasCoords(stops[i])) continue;
+            from = nearestRouteIndex(geometry, stops[i].lat, stops[i].lng, from);
+            if (i > 0 && from >= poiIndex) {
+                index = i;
+                break;
+            }
+        }
+    }
+
+    stops.splice(index, 0, stop);
+    renderStops();
+    refreshMarkers();
+    scheduleRouting(false);
+    setStatus(`${poiTitle(poi)} als Zwischenstopp eingefügt.`, "ok");
+}
+
+// ---------- Tankstellen & Raststätten in der Fahreransicht ----------
+
+/** POIs auf die Navigationsroute legen (km entlang der Fahrt, auch nach Neuberechnung) */
+function updateDrivePois() {
+    if (!drive.active || !drive.route) return;
+    const pois = (planner.poiResult?.available && planner.poiResult.pois) || [];
+    const last = drive.route.geometry.length - 1;
+    drive.pois = pois
+        .map((poi) => {
+            const hit = projectOnLine(drive.route, poi.lat, poi.lng, 0, last);
+            return { ...poi, km: hit.km, offKm: hit.offKm };
+        })
+        .filter((poi) => poi.offKm <= 2)
+        .sort((a, b) => a.km - b.km);
+}
+
+function renderDrivePois() {
+    const box = byId("drive-pois");
+    if (!box) return;
+    const progress = drive.progressKm || 0;
+    const ahead = (types) => (drive.pois || []).find((poi) => types.includes(poi.type) && poi.km > progress + 0.2
+        && poi.openNow !== false);
+    const fuel = ahead(["fuel"]);
+    const rest = ahead(["services", "rest_area"]);
+    const chip = (poi) => `<span class="drive-poi"><span class="poi-pin ${poi.type}">${POI_SVG[poi.type]}</span>`
+        + `<b>${formatDriveDistance(poi.km - progress)}</b> ${escapeHtml(poi.brand || poi.name || POI_STYLE[poi.type].name)}</span>`;
+
+    const html = [fuel, rest].filter(Boolean).map(chip).join("");
+    box.hidden = !html || drive.arrived;
+    if (box.innerHTML !== html) box.innerHTML = html;
 }
 
 async function loadPois(force = false) {
@@ -1025,7 +1330,7 @@ async function loadPois(force = false) {
         return;
     }
 
-    const wanted = ["poi-fuel", "poi-rest", "poi-pass"].some((id) => byId(id).checked);
+    const wanted = ["poi-fuel", "poi-rest"].some((id) => byId(id).checked);
     if (!wanted && !force) {
         info.hidden = true;
         return;
@@ -1033,7 +1338,7 @@ async function loadPois(force = false) {
 
     info.hidden = false;
     info.className = "poi-info";
-    info.textContent = "Suche Tankstellen, Raststätten und Pässe entlang der Route...";
+    info.textContent = "Suche Tankstellen und Raststätten entlang der Route...";
 
     planner.poiAbort = new AbortController();
     try {
@@ -1049,6 +1354,7 @@ async function loadPois(force = false) {
         planner.poiResult = { available: false, pois: [] };
     }
     renderPois();
+    motoEmit("pois-loaded");
 }
 
 // Laufende POI-Abfragen abbrechen. Wichtig: Der Browser haelt nur ~6 Verbindungen pro Server offen;
@@ -1368,7 +1674,7 @@ const drive = {
     size: 0,
     view: { w: 0, h: 0 },
     mapOptions: null,
-    layers: { done: null, casing: null, line: null, marker: null },
+    layers: { done: null, casing: null, line: null, marker: null, exits: null },
     simTimer: null,
     simKm: 0
 };
@@ -1607,11 +1913,73 @@ function applyDriveRotation() {
 
 function drawDriveRoute() {
     const map = planner.map;
-    ["done", "casing", "line"].forEach((key) => drive.layers[key]?.remove());
+    ["done", "casing", "line", "exits"].forEach((key) => drive.layers[key]?.remove());
     const latlngs = drive.route.geometry.map(([lng, lat]) => [lat, lng]);
     drive.layers.done = L.polyline([], { color: "#94a3b8", weight: 7, opacity: 0.85, interactive: false }).addTo(map);
     drive.layers.casing = L.polyline(latlngs, { color: "#1e3a8a", weight: 13, opacity: 0.95, interactive: false }).addTo(map);
     drive.layers.line = L.polyline(latlngs, { color: "#3b82f6", weight: 8, opacity: 1, interactive: false }).addTo(map);
+    drive.layers.exits = exitMarkers(drive.route.steps).addTo(map);
+    updateDrivePois();
+}
+
+/** Ausfahrtsnummern entlang der Route als Schildchen auf der Karte (wie bei Google Maps) */
+function exitMarkers(steps) {
+    const group = L.layerGroup();
+    (steps || []).filter((step) => step.exitNumber).forEach((step) => {
+        L.marker([step.lat, step.lng], {
+            icon: L.divIcon({
+                className: "exit-marker",
+                html: `<span><b>${escapeHtml(exitBadgeText(step.exitNumber))}</b></span>`,
+                iconSize: null,
+                iconAnchor: [0, 0]
+            }),
+            interactive: false,
+            keyboard: false
+        }).addTo(group);
+    });
+    return group;
+}
+
+function exitBadgeText(exitNumber) {
+    return `↗ ${exitNumber}`;
+}
+
+/** Spurpfeil in die Richtung, die für das kommende Manöver zählt */
+function laneIndication(lane, sign) {
+    const names = (lane.indications || []).map((value) => (value === "none" ? "straight" : value.replace(" ", "-")));
+    if (lane.valid && names.includes(sign)) return sign;
+    if (lane.valid) {
+        // "leicht rechts" Manöver auf einer reinen Rechts-Spur usw.
+        const side = sign.includes("right") ? "right" : sign.includes("left") ? "left" : "straight";
+        const match = names.find((name) => name.includes(side));
+        if (match) return match;
+    }
+    return names[0] || "straight";
+}
+
+function laneIconSvg(direction) {
+    if (direction === "uturn") return driveIconSvg("uturn");
+    return driveIconSvg(direction in DRIVE_SIGN_ANGLE ? direction : "straight");
+}
+
+function renderDriveSign(next, distanceKm) {
+    const sign = byId("drive-sign");
+    const hasSign = Boolean(next && (next.exitNumber || next.toward));
+    sign.hidden = !hasSign;
+    if (hasSign) {
+        const badge = byId("drive-exitno");
+        badge.hidden = !next.exitNumber;
+        badge.textContent = next.exitNumber ? `Ausfahrt ${next.exitNumber}` : "";
+        byId("drive-toward").textContent = next.toward || "";
+    }
+
+    // Spuren erst kurz vor dem Manöver, sonst verwirren sie
+    const lanes = byId("drive-lanes");
+    const showLanes = Boolean(next?.lanes?.length) && distanceKm < 2;
+    lanes.hidden = !showLanes;
+    lanes.innerHTML = showLanes
+        ? next.lanes.map((lane) => `<span class="drive-lane${lane.valid ? " on" : ""}">${laneIconSvg(laneIndication(lane, next.sign))}</span>`).join("")
+        : "";
 }
 
 function updateDriveLines(snap) {
@@ -1691,6 +2059,8 @@ function renderDrive() {
     }
 
     byId("drive-icon").innerHTML = driveIconSvg(sign, next?.exit);
+    renderDriveSign(drive.arrived ? null : next, distanceKm);
+    renderDrivePois();
     const live = planner.live;
     if (!drive.hasFix) {
         byId("drive-distance").textContent = "GPS…";
@@ -1725,6 +2095,7 @@ function renderDrive() {
     else showDriveAlert("");
 
     if (drive.hasFix && drive.onRoute && next) announceStep(nextIndex, next, distanceKm);
+    motoEmit("drive-render");
 }
 
 function announceStep(index, step, distanceKm) {
@@ -1788,6 +2159,7 @@ function handleDrivePosition(coords, time = Date.now()) {
 
     drive.lastFix = { lat, lng, time };
     drive.hasFix = true;
+    motoEmit("drive-position", { coords, time, movedKm: last ? movedKm : 0 });
     drive.shown = drive.onRoute ? [snap.lat, snap.lng] : [lat, lng];
     updateDriveMarker(...drive.shown);
 
@@ -1843,6 +2215,7 @@ async function rerouteDrive(lat, lng) {
         drive.announced.clear();
         drawDriveRoute();
         drive.rerouting = false;
+        motoEmit("drive-route");
         speak("Route wurde neu berechnet.");
         if (drive.lastFix) handleDrivePosition({ latitude: drive.lastFix.lat, longitude: drive.lastFix.lng, accuracy: 10 }, drive.lastFix.time);
     } catch {
@@ -1914,6 +2287,7 @@ async function startDrive() {
             drawLine(fresh.geometry, false);
             updateSummary();
             routeChanged();
+            if (!planner.poiResult?.available) loadPois(); // für "Nächste Tankstelle" in der Fahreransicht
         } catch (error) {
             setStatus(`Keine Abbiegehinweise verfügbar (${error.message}) – Navigation nur mit Linie.`, "error");
         } finally {
@@ -1962,6 +2336,7 @@ async function startDrive() {
     if (window.matchMedia("(pointer: coarse)").matches) {
         document.documentElement.requestFullscreen?.().catch(() => {});
     }
+    motoEmit("drive-start", { routeId: planner.savedRouteId ?? null, name: byId("route-save-name")?.value.trim() || "" });
 
     if (new URLSearchParams(window.location.search).has("sim")) {
         startDriveSimulation();
@@ -1978,6 +2353,7 @@ async function startDrive() {
 function stopDrive() {
     if (!drive.active) return;
     drive.active = false;
+    motoEmit("drive-stop");
     window.clearInterval(drive.simTimer);
     drive.simTimer = null;
     window.speechSynthesis?.cancel();
@@ -1986,7 +2362,7 @@ function stopDrive() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 
     Object.values(drive.layers).forEach((layer) => layer?.remove());
-    drive.layers = { done: null, casing: null, line: null, marker: null };
+    drive.layers = { done: null, casing: null, line: null, marker: null, exits: null };
 
     document.body.classList.remove("drive-active");
     byId("drive").hidden = true;
@@ -2207,7 +2583,9 @@ async function saveRoute() {
                 elevationProfileJson: JSON.stringify(planner.result.elevationProfile || [])
             })
         });
+        planner.savedRouteId = saved.id;
         setStatus(`Route "${saved.name}" gespeichert.`, "ok");
+        motoEmit("route-saved", { route: saved });
     } catch (error) {
         setStatus(`Speichern fehlgeschlagen: ${error.message}`, "error");
     }
@@ -2397,6 +2775,7 @@ async function loadRouteFromQuery() {
             ? await fetchJson(`/api/share/${encodeURIComponent(shareToken)}`)
             : await fetchJson(`/api/routes/${id}`);
         applyRouteToPlanner(route);
+        planner.savedRouteId = shareToken ? null : route.id;
         setStatus(shareToken
             ? `Geteilte Route "${route.name}" geladen${route.sharedBy ? ` (von ${route.sharedBy})` : ""} – „Speichern“ übernimmt sie in deine Routen.`
             : `Route "${route.name}" geladen.`, "ok");
@@ -2440,26 +2819,29 @@ function initMap() {
     L.control.zoom({ position: "topright" }).addTo(map);
     L.control.scale({ position: "bottomright", imperial: false }).addTo(map);
 
-    const osmAttribution = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
-    // crossOrigin: Kacheln als CORS-Antwort laden, damit der Service Worker sie platzsparend offline speichern kann
-    const streets = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        crossOrigin: true,
-        attribution: osmAttribution
-    }).addTo(map);
-    const topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
-        maxZoom: 17,
-        crossOrigin: true,
-        attribution: `${osmAttribution}, &copy; <a href="https://opentopomap.org" target="_blank" rel="noreferrer">OpenTopoMap</a>`
-    });
-    L.control.layers({ "Straße": streets, "Topo": topo }, null, { position: "topright" }).addTo(map);
+    // Vektorkarte (OpenFreeMap) mit Auswahl Straße/Nacht/Klassisch/Topo, siehe basemap.js
+    window.motoBasemap(map, { position: "topright" });
 
     map.on("click", (event) => {
         if (drive.active) return; // in der Fahreransicht keine Punkte setzen
+        // "Hinweis setzen" (map-extras.js): der nächste Klick wählt den Ort statt eines Stopps
+        if (typeof planner.picking === "function") {
+            const pick = planner.picking;
+            planner.picking = null;
+            pick(event.latlng);
+            return;
+        }
         placeOnMap(event.latlng.lat, event.latlng.lng);
     });
     map.on("moveend", scheduleAreaPois);
     map.on("moveend", scheduleOfflineTiles);
+    // Ausfahrtsschilder erst ab Regionalzoom, sonst kleben sie entlang der Autobahn aneinander
+    const toggleExitLabels = () => {
+        container.classList.toggle("hide-exits", map.getZoom() < 11);
+        container.classList.toggle("hide-poi-labels", map.getZoom() < 14);
+    };
+    map.on("zoomend", toggleExitLabels);
+    toggleExitLabels();
     map.on("dragstart", onDriveMapDrag);
     window.addEventListener("resize", () => (drive.active ? sizeDriveMap() : map.invalidateSize()));
     planner.map = map;
@@ -2798,7 +3180,7 @@ function wireMapControls() {
     byId("gpx-import")?.addEventListener("click", importGpxIntoPlanner);
     byId("gpx-export")?.addEventListener("click", exportPlannerGpx);
     byId("roundtrip-go")?.addEventListener("click", generateRoundTrip);
-    ["poi-fuel", "poi-rest", "poi-pass"].forEach((id) => byId(id)?.addEventListener("change", () => {
+    ["poi-fuel", "poi-rest", "poi-open"].forEach((id) => byId(id)?.addEventListener("change", () => {
         // erst laden, wenn noch nichts da ist; sonst nur die Marker filtern
         if (!planner.result) loadAreaPois();
         else if (planner.poiResult) renderPois();
@@ -2806,7 +3188,7 @@ function wireMapControls() {
     }));
 
     restoreRoutingOptions();
-    ["avoid-motorway", "avoid-toll", "curvy"].forEach((id) => byId(id)?.addEventListener("change", () => {
+    ["avoid-motorway", "avoid-toll", "curvy", "seasonal"].forEach((id) => byId(id)?.addEventListener("change", () => {
         saveRoutingOptions();
         scheduleRouting(false);
     }));
@@ -2820,9 +3202,14 @@ function wireMapControls() {
     const depart = byId("depart-at");
     if (depart) {
         depart.value = toLocalInputValue(defaultDeparture());
+        let departDay = new Date(departureTime()).toDateString();
         depart.addEventListener("change", () => {
             renderTripCard();
             scheduleWeather();
+            // Anderer Fahrtag: saisonale Sperren können anders sein -> neu rechnen
+            const day = new Date(departureTime()).toDateString();
+            if (day !== departDay && planner.result && (byId("seasonal")?.checked ?? true)) scheduleRouting(false);
+            departDay = day;
         });
     }
 
@@ -3040,6 +3427,25 @@ function csrfCookie() {
     return match ? decodeURIComponent(match[1]) : "";
 }
 
+/** Datei-Upload (multipart): ohne Content-Type, den setzt der Browser samt Boundary selbst */
+async function fetchForm(url, formData) {
+    const response = await fetch(url, {
+        method: "POST",
+        headers: { "X-XSRF-TOKEN": csrfCookie() },
+        body: formData
+    });
+    if (response.status === 401) {
+        window.location.reload();
+        throw new Error("Nicht angemeldet");
+    }
+    const text = await response.text();
+    if (!response.ok) {
+        const message = parseJson(text, null)?.message;
+        throw new Error(message || `HTTP ${response.status}`);
+    }
+    return text ? parseJson(text, null) : null;
+}
+
 async function fetchJson(url, options = {}) {
     const response = await fetch(url, {
         headers: { "Content-Type": "application/json", "X-XSRF-TOKEN": csrfCookie() },
@@ -3076,6 +3482,16 @@ async function loadCurrentUser() {
     badge.dataset.initial = (me.username || "?").charAt(0);
     badge.title = me.email || "";
 
+    const profileLink = document.createElement("a");
+    profileLink.className = "nav-btn account-only";
+    profileLink.href = "/app/profile.html";
+    profileLink.textContent = "🏍 Mein Profil";
+
+    const clubsLink = document.createElement("a");
+    clubsLink.className = "nav-btn account-only";
+    clubsLink.href = "/app/clubs.html";
+    clubsLink.textContent = "👥 Clubs";
+
     const usersLink = document.createElement("a");
     usersLink.className = "nav-btn account-only";
     usersLink.href = "/app/users.html";
@@ -3100,7 +3516,15 @@ async function loadCurrentUser() {
         form.submit();
     });
 
-    actions.replaceChildren(badge, usersLink, form);
+    // Klick auf den eigenen Namen öffnet das Profil
+    const badgeLink = document.createElement("a");
+    badgeLink.href = "/app/profile.html";
+    badgeLink.className = "badge-link";
+    badgeLink.title = "Mein Profil";
+    badgeLink.appendChild(badge);
+
+    actions.replaceChildren(badgeLink, profileLink, clubsLink, usersLink, form);
+    state.me = me;
     renderAccountToggle(me);
     renderInstallButton();
 }
@@ -3169,7 +3593,11 @@ function renderUsers() {
             <button type="button" class="route-card__icon route-card__delete" data-delete-user="${user.id}" title="Fahrer löschen">✕</button>
         `;
         card.querySelector(".user-card__avatar").textContent = initials || "?";
-        card.querySelector("h3").textContent = name;
+        const profileLink = document.createElement("a");
+        profileLink.href = `/app/profile.html?user=${user.id}`;
+        profileLink.textContent = name;
+        profileLink.title = "Profil ansehen";
+        card.querySelector("h3").appendChild(profileLink);
         card.querySelector(".user-card__mail").textContent = user.email || "";
         grid.appendChild(card);
     });
@@ -3752,7 +4180,22 @@ function showView(target) {
     }
 }
 
+/** Neuer Reiter "Clubs" nach "Ausfahrten" (so muss nicht jede Seite einzeln angepasst werden) */
+function ensureClubsTab() {
+    const tabs = document.querySelector(".topbar-tabs");
+    if (!tabs || tabs.querySelector('[data-page="clubs"]')) return;
+    const rides = tabs.querySelector('[data-page="rides"]');
+    const link = document.createElement("a");
+    link.className = "topbar-tab";
+    link.href = "/app/clubs.html";
+    link.dataset.page = "clubs";
+    link.textContent = "Clubs";
+    if (rides) rides.after(link);
+    else tabs.appendChild(link);
+}
+
 function wireNavigation() {
+    ensureClubsTab();
     const activePage = NAV_PAGE_ALIAS[currentPage] || currentPage;
     document.querySelectorAll(".topbar-tab").forEach((link) => {
         const linkPage = link.dataset.page || "";
@@ -3780,10 +4223,10 @@ const NAV_ICONS = {
     users: '<circle cx="9" cy="8" r="3.4"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.2M18 14.5a5.5 5.5 0 0 1 3 5.5"/>'
 };
 
-// Live-Karte gehoert zu den Ausfahrten
-const NAV_PAGE_ALIAS = { live: "rides" };
-// Mobil passen 5 Tabs in die Leiste, "Fahrer" steht dort im Konto-Menue
-const BOTTOM_NAV_SKIP = new Set(["users"]);
+// Live-Karte und Rückblick gehoeren zu den Ausfahrten, das Profil zu den Fahrern
+const NAV_PAGE_ALIAS = { live: "rides", trip: "rides", profile: "users" };
+// Mobil passen 5 Tabs in die Leiste, "Fahrer" und "Clubs" stehen dort im Konto-Menue
+const BOTTOM_NAV_SKIP = new Set(["users", "clubs"]);
 
 function renderBottomNav() {
     const tabs = [...document.querySelectorAll(".topbar-tabs .topbar-tab")];

@@ -1,10 +1,12 @@
 package com.vergibtnix.motograph.service;
 
 import com.vergibtnix.motograph.model.Route;
+import com.vergibtnix.motograph.repository.ClubRouteRepository;
 import com.vergibtnix.motograph.repository.FavoriteRepository;
 import com.vergibtnix.motograph.repository.RideRepository;
 import com.vergibtnix.motograph.repository.RouteRatingRepository;
 import com.vergibtnix.motograph.repository.RouteRepository;
+import com.vergibtnix.motograph.repository.TripRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,17 +20,23 @@ public class RouteService {
     private final FavoriteRepository favoriteRepository;
     private final RideRepository rideRepository;
     private final CurrentUserService currentUserService;
+    private final TripRepository tripRepository;
+    private final ClubRouteRepository clubRouteRepository;
 
     public RouteService(RouteRepository routeRepository,
                         RouteRatingRepository ratingRepository,
                         FavoriteRepository favoriteRepository,
                         RideRepository rideRepository,
-                        CurrentUserService currentUserService) {
+                        CurrentUserService currentUserService,
+                        TripRepository tripRepository,
+                        ClubRouteRepository clubRouteRepository) {
         this.routeRepository = routeRepository;
         this.ratingRepository = ratingRepository;
         this.favoriteRepository = favoriteRepository;
         this.rideRepository = rideRepository;
         this.currentUserService = currentUserService;
+        this.tripRepository = tripRepository;
+        this.clubRouteRepository = clubRouteRepository;
     }
 
     public List<Route> getAllRoutes() {
@@ -51,8 +59,11 @@ public class RouteService {
     public void deleteRoute(Long id) {
         ratingRepository.deleteByRouteId(id);
         favoriteRepository.deleteByRouteId(id);
-        // Ausfahrten bleiben bestehen, nur ohne Route
+        // Ausfahrten und aufgezeichnete Fahrten bleiben bestehen, nur ohne Route
         rideRepository.detachRoute(id);
+        tripRepository.detachRoute(id);
+        tripRepository.detachSharedRoute(id);
+        clubRouteRepository.deleteByRouteId(id);
         routeRepository.deleteById(id);
     }
 }

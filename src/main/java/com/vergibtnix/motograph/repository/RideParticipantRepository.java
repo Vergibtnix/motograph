@@ -15,4 +15,6 @@ public interface RideParticipantRepository extends JpaRepository<RideParticipant
     void deleteByRideId(Long rideId);
 
     void deleteByUserId(Long userId);
+
+    long countByUserIdAndStatus(Long userId, com.vergibtnix.motograph.model.RideParticipant.Status status);
 }

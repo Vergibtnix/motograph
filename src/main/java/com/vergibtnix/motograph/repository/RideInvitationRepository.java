@@ -16,4 +16,7 @@ public interface RideInvitationRepository extends JpaRepository<RideInvitation, 
     void deleteByRideId(Long rideId);
 
     void deleteByUserId(Long userId);
+
+    /** Hat dieser Fahrer schon jemanden zu einer seiner Ausfahrten eingeladen? */
+    boolean existsByRideOrganizerId(Long organizerId);
 }

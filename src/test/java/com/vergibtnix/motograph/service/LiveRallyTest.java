@@ -60,11 +60,11 @@ class LiveRallyTest {
     @Test
     void suggestionIsFirstSafeStopAheadOfLeader() {
         List<PoiService.Poi> pois = List.of(
-                new PoiService.Poi("fuel", "Zu nah", 47, 11, 30.5, null),
-                new PoiService.Poi("pass", "Pass", 47, 11, 33.0, null),
-                new PoiService.Poi("rest_area", "Parkplatz", 47, 11, 36.0, null),
-                new PoiService.Poi("fuel", "Weiter", 47, 11, 40.0, null),
-                new PoiService.Poi("fuel", "Zu weit", 47, 11, 80.0, null));
+                new PoiService.Poi("fuel", "Zu nah", 47, 11, 30.5),
+                new PoiService.Poi("pass", "Pass", 47, 11, 33.0),
+                new PoiService.Poi("rest_area", "Parkplatz", 47, 11, 36.0),
+                new PoiService.Poi("fuel", "Weiter", 47, 11, 40.0),
+                new PoiService.Poi("fuel", "Zu weit", 47, 11, 80.0));
 
         LiveRideService.SuggestionView suggestion = LiveRideService.pickAhead(pois, 30.0);
         assertThat(suggestion.name()).isEqualTo("Parkplatz");
@@ -76,8 +76,8 @@ class LiveRallyTest {
     @Test
     void nearestSafeStopWithoutRoute() {
         List<PoiService.Poi> pois = List.of(
-                new PoiService.Poi("fuel", "Fern", 47.2, 11.0, null, null),
-                new PoiService.Poi("services", "Nah", 47.01, 11.0, null, null));
+                new PoiService.Poi("fuel", "Fern", 47.2, 11.0, null),
+                new PoiService.Poi("services", "Nah", 47.01, 11.0, null));
         assertThat(LiveRideService.pickNearest(pois, 47.0, 11.0).name()).isEqualTo("Nah");
     }
 

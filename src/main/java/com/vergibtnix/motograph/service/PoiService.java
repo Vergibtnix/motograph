@@ -3,6 +3,7 @@ package com.vergibtnix.motograph.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vergibtnix.motograph.util.GeoUtils;
+import com.vergibtnix.motograph.util.OpeningHours;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -13,6 +14,9 @@ import org.springframework.web.client.RestClient;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -22,13 +26,52 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Tankstellen, Raststaetten und Paesse aus OpenStreetMap (Overpass API).
+ * Tankstellen, Raststaetten und Rastplaetze aus OpenStreetMap (Overpass API).
  */
 @Service
 public class PoiService {
 
-    /** type: fuel, services (Raststaette), rest_area (Rastplatz) oder pass; km = null ausserhalb einer Route */
-    public record Poi(String type, String name, double lat, double lng, Double km, Double ele) {}
+    /**
+     * type: fuel, services (Raststaette) oder rest_area (Rastplatz); km = null ausserhalb einer Route.
+     * brand = Marke (Aral, Shell ...), offKm = Luftlinie zur Route (null ausserhalb einer Route),
+     * openingHours = Rohtext aus OSM, openNow = true/false/null (unbekannt),
+     * fuels = Kraftstoffe ("Super E10", "Diesel" ...), features = Ausstattung ("Shop", "WC", "Luft" ...).
+     */
+    public record Poi(String type, String name, double lat, double lng, Double km, String brand, Double offKm,
+                      String openingHours, Boolean openNow, List<String> fuels, List<String> features) {
+        public Poi(String type, String name, double lat, double lng, Double km) {
+            this(type, name, lat, lng, km, null, null, null, null, List.of(), List.of());
+        }
+
+        Poi along(double km, double offKm) {
+            return new Poi(type, name, lat, lng, km, brand, offKm, openingHours, openNow, fuels, features);
+        }
+    }
+
+    // Reihenfolge = Anzeige-Reihenfolge
+    private static final Map<String, String> FUEL_TAGS = linked(
+            "fuel:e10", "Super E10",
+            "fuel:octane_95", "Super",
+            "fuel:octane_98", "Super Plus",
+            "fuel:octane_100", "Super 100",
+            "fuel:diesel", "Diesel",
+            "fuel:lpg", "LPG",
+            "fuel:cng", "CNG");
+
+    private static final Map<String, String> FEATURE_TAGS = linked(
+            "toilets", "WC",
+            "compressed_air", "Luft",
+            "shop", "Shop",
+            "car_wash", "Waschanlage");
+
+    private static Map<String, String> linked(String... pairs) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) map.put(pairs[i], pairs[i + 1]);
+        return map;
+    }
+
+    /** Oeffnungszeiten gelten in Ortszeit; Motograph faehrt im deutschsprachigen Raum */
+    Clock clock = Clock.system(ZoneId.of("Europe/Berlin"));
 
     /** Groesste Strecke ohne Tankstelle: von km fromKm bis km toKm. */
     public record FuelGap(double fromKm, double toKm, double lengthKm) {}
@@ -52,8 +95,6 @@ public class PoiService {
     private static final long CACHE_TTL_MS = 15 * 60_000;
     private static final int CACHE_SIZE = 200;
     private static final int FUEL_RADIUS_M = 1500;
-    private static final int PASS_RADIUS_M = 600;
-    private static final String MOTOR_ROADS = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential)$";
     private static final int MAX_QUERY_POINTS = 150;
     private static final double MIN_SPACING_KM = 2.0;
     // Tankstellen und Raststaetten sind oft als Flaeche (way) erfasst, daher nwr + "out center"
@@ -95,12 +136,9 @@ public class PoiService {
         double totalKm = cumulative[cumulative.length - 1];
         String line = queryLine(geometry, cumulative, totalKm);
 
-        // Paesse nur, wenn sie auf einer befahrbaren Strasse liegen (sonst kommen Wanderpaesse mit)
         String query = "[out:json][timeout:25];"
-                + "way[highway~\"" + MOTOR_ROADS + "\"](around:" + PASS_RADIUS_M + "," + line + ")->.roads;"
                 + "(nwr[amenity=fuel](around:" + FUEL_RADIUS_M + "," + line + ");"
                 + "nwr[highway~\"" + REST_AREAS + "\"](around:" + FUEL_RADIUS_M + "," + line + ");"
-                + "node(w.roads)[mountain_pass=yes];"
                 + ");out center;";
 
         JsonNode elements = runQuery(query);
@@ -108,11 +146,12 @@ public class PoiService {
             return new PoiResult(false, List.of(), null);
         }
 
+        LocalDateTime now = LocalDateTime.now(clock);
         List<Poi> pois = new ArrayList<>();
         for (JsonNode element : elements) {
-            Poi poi = toPoi(element);
-            pois.add(new Poi(poi.type(), poi.name(), poi.lat(), poi.lng(),
-                    kmAlong(geometry, cumulative, poi.lat(), poi.lng()), poi.ele()));
+            Poi poi = toPoi(element, now);
+            double[] position = positionAlong(geometry, cumulative, poi.lat(), poi.lng());
+            pois.add(poi.along(position[0], position[1]));
         }
         pois.sort(Comparator.comparingDouble(Poi::km));
 
@@ -139,32 +178,43 @@ public class PoiService {
             return new PoiResult(false, List.of(), null);
         }
 
+        LocalDateTime now = LocalDateTime.now(clock);
         List<Poi> pois = new ArrayList<>();
         for (JsonNode element : elements) {
-            pois.add(toPoi(element));
+            pois.add(toPoi(element, now));
         }
         return new PoiResult(true, pois, null);
     }
 
-    private static Poi toPoi(JsonNode element) {
+    static Poi toPoi(JsonNode element, LocalDateTime now) {
         JsonNode tags = element.path("tags");
         // Knoten haben lat/lon direkt, Flaechen nur ihren Mittelpunkt
         JsonNode position = element.has("lat") ? element : element.path("center");
         double lat = position.path("lat").asDouble();
         double lng = position.path("lon").asDouble();
 
-        String type;
-        if ("fuel".equals(tags.path("amenity").asText())) {
-            type = "fuel";
-        } else if (tags.path("highway").asText().matches(REST_AREAS)) {
-            type = tags.path("highway").asText();
-        } else {
-            type = "pass";
+        String type = "fuel".equals(tags.path("amenity").asText()) ? "fuel" : tags.path("highway").asText("rest_area");
+        String brand = firstText(tags, "brand", "operator");
+        String name = firstText(tags, "name", "brand", "operator");
+        String hours = firstText(tags, "opening_hours");
+        // Automatentankstellen ohne Angabe sind praktisch immer rund um die Uhr offen
+        if (hours == null && "yes".equals(tags.path("automated").asText())) hours = "24/7";
+
+        List<String> fuels = new ArrayList<>();
+        FUEL_TAGS.forEach((tag, label) -> {
+            if ("yes".equals(tags.path(tag).asText())) fuels.add(label);
+        });
+
+        List<String> features = new ArrayList<>();
+        FEATURE_TAGS.forEach((tag, label) -> {
+            String value = tags.path(tag).asText("");
+            if (!value.isEmpty() && !value.equals("no")) features.add(label);
+        });
+        if ("yes".equals(tags.path("automated").asText()) || "only".equals(tags.path("self_service").asText())) {
+            features.add("Automat");
         }
 
-        String name = firstText(tags, "name", "brand", "operator");
-        Double ele = tags.hasNonNull("ele") ? parseDouble(tags.path("ele").asText()) : null;
-        return new Poi(type, name, lat, lng, null, ele);
+        return new Poi(type, name, lat, lng, null, brand, null, hours, OpeningHours.isOpen(hours, now), fuels, features);
     }
 
     private JsonNode runQuery(String query) {
@@ -254,20 +304,29 @@ public class PoiService {
         return cumulative;
     }
 
-    /** Streckenkilometer des naechstgelegenen Routenpunkts. */
-    private double kmAlong(List<List<Double>> geometry, double[] cumulative, double lat, double lng) {
-        double best = Double.MAX_VALUE;
-        int bestIndex = 0;
-        for (int i = 0; i < geometry.size(); i++) {
-            double dLat = geometry.get(i).get(1) - lat;
-            double dLng = (geometry.get(i).get(0) - lng) * Math.cos(Math.toRadians(lat));
-            double d = dLat * dLat + dLng * dLng;
-            if (d < best) {
-                best = d;
-                bestIndex = i;
+    /**
+     * Streckenkilometer und Abstand zur Route (Fusspunkt auf dem naechsten Abschnitt) -> [km, offKm].
+     * Mit Fusspunkt statt naechstem Linienpunkt, weil Autobahnen lange gerade Abschnitte ohne Zwischenpunkte haben.
+     */
+    private static double[] positionAlong(List<List<Double>> geometry, double[] cumulative, double lat, double lng) {
+        double kx = 111.32 * Math.cos(Math.toRadians(lat));
+        double ky = 110.574;
+        double bestOff = Double.MAX_VALUE;
+        double bestKm = 0;
+        for (int i = 0; i < geometry.size() - 1; i++) {
+            double ax = (geometry.get(i).get(0) - lng) * kx;
+            double ay = (geometry.get(i).get(1) - lat) * ky;
+            double dx = (geometry.get(i + 1).get(0) - geometry.get(i).get(0)) * kx;
+            double dy = (geometry.get(i + 1).get(1) - geometry.get(i).get(1)) * ky;
+            double len2 = dx * dx + dy * dy;
+            double t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+            double off = Math.hypot(ax + dx * t, ay + dy * t);
+            if (off < bestOff) {
+                bestOff = off;
+                bestKm = cumulative[i] + (cumulative[i + 1] - cumulative[i]) * t;
             }
         }
-        return Math.round(cumulative[bestIndex] * 10) / 10.0;
+        return new double[]{Math.round(bestKm * 10) / 10.0, Math.round(bestOff * 100) / 100.0};
     }
 
     private FuelGap longestFuelGap(List<Poi> pois, double totalKm) {
@@ -292,13 +351,5 @@ public class PoiService {
             if (!value.isBlank()) return value;
         }
         return null;
-    }
-
-    private static Double parseDouble(String text) {
-        try {
-            return Double.parseDouble(text.replace(",", ".").replaceAll("[^0-9.\\-]", ""));
-        } catch (NumberFormatException e) {
-            return null;
-        }
     }
 }

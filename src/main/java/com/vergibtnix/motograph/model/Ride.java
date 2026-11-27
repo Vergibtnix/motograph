@@ -32,6 +32,10 @@ public class Ride {
     @ManyToOne(optional = false)
     private User organizer;
 
+    /** Club-Ausfahrt: nur Mitglieder sehen sie, alle werden eingeladen. null = fuer alle sichtbar */
+    @ManyToOne
+    private Club club;
+
     private Instant createdAt = Instant.now();
 
     /** Push-Erinnerung am Vortag bzw. eine Stunde vorher schon verschickt (null bei alten Zeilen = nein) */
@@ -57,6 +61,8 @@ public class Ride {
     public void setRoute(Route route) { this.route = route; }
     public User getOrganizer() { return organizer; }
     public void setOrganizer(User organizer) { this.organizer = organizer; }
+    public Club getClub() { return club; }
+    public void setClub(Club club) { this.club = club; }
     public Instant getCreatedAt() { return createdAt; }
     public boolean isRemindedDay() { return Boolean.TRUE.equals(remindedDay); }
     public void setRemindedDay(boolean remindedDay) { this.remindedDay = remindedDay; }

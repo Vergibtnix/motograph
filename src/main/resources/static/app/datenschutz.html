@@ -44,17 +44,20 @@
 
         <h2>1. Verantwortlicher</h2>
         <address>
-            <span class="placeholder">[Vor- und Nachname]</span><br>
-            <span class="placeholder">[Straße und Hausnummer, PLZ Ort]</span><br>
-            E-Mail: <span class="placeholder">[E-Mail-Adresse]</span>
+            Lucas Leschnik<br>
+            Donaufelder Straße 91, 1210 Wien, Österreich<br>
+            E-Mail: <a href="mailto:lucas.leschnik@gmail.com">lucas.leschnik@gmail.com</a>
         </address>
 
         <h2>2. Kurz zusammengefasst</h2>
         <ul>
             <li>Für ein Konto speichern wir Benutzername, E-Mail-Adresse und ein Passwort (verschlüsselt, über Keycloak).</li>
-            <li>Deine Touren, Ausfahrten, Zusagen, Bewertungen und Chat-Nachrichten werden gespeichert, damit die App funktioniert.</li>
+            <li>Deine Touren, Ausfahrten, Zusagen, Bewertungen, Chat-Nachrichten, Clubs, dein Profil, deine Motorräder und dein
+                Wartungsbuch werden gespeichert, damit die App funktioniert.</li>
             <li><strong>Live-Standorte werden nie dauerhaft gespeichert.</strong> Sie liegen nur im Arbeitsspeicher des Servers, solange
                 du sie teilst, und verfallen spätestens nach 5 Minuten.</li>
+            <li><strong>Gefahrene Strecken</strong> speichern wir nur, wenn du eine Fahrt aufzeichnest (Navigation: ⏺-Knopf,
+                standardmäßig an; Live-Karte: solange du deinen Standort teilst). Du kannst jede Fahrt jederzeit löschen.</li>
             <li>Kein Tracking, keine Werbung, keine Analyse-Tools.</li>
         </ul>
 
@@ -71,11 +74,33 @@
         <h3>Teilen und Galerie</h3>
         <p>Wenn du eine Route teilst, kann jeder mit dem Link die Route sehen. Veröffentlichst du sie in der Galerie, ist sie
             mit deinem Benutzernamen öffentlich auffindbar. Mit &bdquo;Freigabe beenden&ldquo; nimmst du beides zurück.</p>
+        <h3>Profil, Motorräder und Wartungsbuch</h3>
+        <p>Freiwillig kannst du eine Beschreibung, deinen Fahrstil, deinen Heimatort, Motorräder (Name, Baujahr, Tankinhalt,
+            Verbrauch, Standgeräusch, Kilometerstand) und Wartungen samt Kosten eintragen. Andere angemeldete Fahrer sehen
+            Benutzername, Beschreibung, Fahrstil, Motorräder, Statistik (gefahrene Kilometer, Anzahl Fahrten) sowie geteilte
+            Lieblingsrouten und offene Clubs. <strong>Heimatort, Wartungsbuch und Fahrtenbuch sieht nur du.</strong> Den Heimatort
+            nutzt der Wetter-Tipp: Der Server fragt dafür das Wetter an Punkten rund um diesen Ort bei Open-Meteo ab.</p>
+        <h3>Aufgezeichnete Fahrten und Fotos</h3>
+        <p>Eine aufgezeichnete Fahrt besteht aus der gefahrenen Strecke mit Zeitstempeln (daraus werden Länge, Fahrzeit,
+            Durchschnitts- und Höchstgeschwindigkeit berechnet). Bis zum Hochladen liegt sie nur in deinem Browser. Sichtbar ist
+            sie für dich und &ndash; wenn sie zu einer Ausfahrt gehört &ndash; für deren Teilnehmer im Gruppen-Rückblick. Fotos
+            werden vor dem Hochladen in deinem Browser verkleinert; dabei werden die eingebetteten Metadaten (EXIF, auch der
+            GPS-Aufnahmeort) entfernt. &bdquo;In der Galerie teilen&ldquo; macht aus der Strecke eine öffentliche Route (ohne
+            Zeitstempel und Geschwindigkeiten). Rechtsgrundlage ist die Erfüllung des Nutzungsverhältnisses (Art. 6 Abs. 1
+            lit. b DSGVO); die Aufzeichnung startest und beendest du selbst.</p>
+        <h3>Clubs</h3>
+        <p>Mitglieder eines Clubs sehen die Mitgliederliste (Benutzernamen, Rolle), die Club-Ausfahrten und die Routensammlung.
+            Bei offenen Clubs sehen alle angemeldeten Fahrer Name, Beschreibung und Mitgliederliste.</p>
+        <h3>Hinweise auf der Karte</h3>
+        <p>Hinweise (Aussichtspunkte, Bikertreffs, Gefahrenstellen) sehen alle angemeldeten Fahrer mit deinem Benutzernamen,
+            dem Ort und gegebenenfalls Fotos. Ob du einen Hinweis bestätigt oder als erledigt gemeldet hast, wird gespeichert,
+            damit jede Person nur einmal zählt. Gefahrenstellen laufen automatisch ab.</p>
 
         <h2>5. Standortdaten</h2>
         <p>Standortdaten werden nur verarbeitet, wenn du sie im Browser freigibst:</p>
         <ul>
-            <li><strong>Navigation und &bdquo;Unterwegs&ldquo;:</strong> Der Standort wird nur in deinem Browser verwendet.</li>
+            <li><strong>Navigation und &bdquo;Unterwegs&ldquo;:</strong> Der Standort wird in deinem Browser verwendet. Nur wenn die
+                Aufzeichnung läuft, wird die gefahrene Strecke am Ende der Fahrt als Fahrt gespeichert (siehe oben).</li>
             <li><strong>Gruppen-Livekarte:</strong> Während einer Ausfahrt wird deine Position an die anderen Teilnehmer
                 übertragen. Der Server hält sie nur im Arbeitsspeicher, nichts davon landet in der Datenbank.</li>
             <li><strong>Andere Fahrer auf der Karte:</strong> Nur wenn du zustimmst und nur für die Personen, die du auswählst.
@@ -96,11 +121,13 @@
         <ul>
             <li><strong>OpenStreetMap-Kartenkacheln und Nominatim-Adresssuche</strong>: OpenStreetMap Foundation, Vereinigtes Königreich
                 (<a href="https://osmfoundation.org/wiki/Privacy_Policy" target="_blank" rel="noreferrer">Datenschutz</a>)</li>
+            <li><strong>OpenFreeMap</strong> (Vektorkarte „Straße“ und „Nacht“: Kartenkacheln, Schriften, Symbole):
+                tiles.openfreemap.org (<a href="https://openfreemap.org/privacy/" target="_blank" rel="noreferrer">Datenschutz</a>)</li>
             <li><strong>OpenTopoMap</strong> (topografische Karte, falls ausgewählt)</li>
             <li><strong>Valhalla-Routing</strong>: FOSSGIS e.&nbsp;V., Deutschland; <strong>OSRM</strong>: Project OSRM</li>
-            <li><strong>Overpass API</strong> (Tankstellen, Rastplätze, Pässe): overpass-api.de und Spiegelserver</li>
+            <li><strong>Overpass API</strong> (Tankstellen, Raststätten, Rastplätze): overpass-api.de und Spiegelserver</li>
             <li><strong>Open-Meteo</strong> (Wetter, Höhendaten): Open-Meteo, Schweiz</li>
-            <li><strong>unpkg.com</strong> (Kartenbibliothek Leaflet): Cloudflare, Inc.</li>
+            <li><strong>unpkg.com</strong> (Kartenbibliotheken Leaflet und MapLibre): Cloudflare, Inc.</li>
         </ul>
         <p>Die Abfragen an Routing, Overpass, Open-Meteo und Nominatim schickt größtenteils der Motograph-Server, nicht dein Browser.
             Schriften sind lokal eingebunden, es werden keine Google Fonts geladen. Der Link &bdquo;In Google Maps öffnen&ldquo;
@@ -108,7 +135,9 @@
 
         <h2>8. Speicher im Browser</h2>
         <p>Für die Offline-Nutzung speichert der Browser Seiten, angesehene Kartenkacheln und die letzten Daten (z.&nbsp;B.
-            Routen) im Cache. Beim Abmelden werden die persönlichen Daten daraus gelöscht. Es werden keine Tracking-Cookies verwendet.</p>
+            Routen) im Cache. Beim Abmelden werden die persönlichen Daten daraus gelöscht. Eine laufende Fahrt-Aufzeichnung und
+            noch nicht hochgeladene Fahrten (z.&nbsp;B. im Funkloch) sowie der Tankstand liegen im lokalen Speicher des Browsers,
+            bis sie übertragen sind. Es werden keine Tracking-Cookies verwendet.</p>
 
         <h2>9. Server-Protokolle</h2>
         <p>Beim Aufruf speichert der Server technisch notwendige Protokolle (Zeitpunkt, aufgerufene Adresse, IP-Adresse,
@@ -116,8 +145,11 @@
 
         <h2>10. Deine Rechte</h2>
         <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und
-            Widerspruch (Art. 15&ndash;21 DSGVO) sowie auf Beschwerde bei einer Datenschutz-Aufsichtsbehörde. Schreib dazu
-            einfach an die oben genannte Adresse.</p>
+            Widerspruch (Art. 15&ndash;21 DSGVO). Schreib dazu einfach an die oben genannte Adresse. Wird dein Konto gelöscht,
+            werden auch Profil, Motorräder, Wartungsbuch, Fahrten, Fotos, Hinweise und Club-Mitgliedschaften gelöscht.</p>
+        <p>Du kannst dich außerdem bei der Aufsichtsbehörde beschweren. In Österreich ist das die
+            <strong>Österreichische Datenschutzbehörde</strong>, Barichgasse 40&ndash;42, 1030 Wien,
+            <a href="https://www.dsb.gv.at" target="_blank" rel="noreferrer">www.dsb.gv.at</a>.</p>
 
         <p class="legal-meta">Stand: November 2026</p>
     </article>

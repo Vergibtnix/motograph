@@ -51,7 +51,8 @@ class RideInvitationTest {
         current = mock(CurrentUserService.class);
         push = mock(PushService.class);
         service = new RideService(rides, participants, invitations, users, mock(RouteRepository.class),
-                mock(RideCommentRepository.class), current, mock(LiveRideService.class), push, "Europe/Berlin");
+                mock(RideCommentRepository.class), current, mock(LiveRideService.class), push,
+                mock(ClubRepository.class), mock(ClubMemberRepository.class), mock(TripRepository.class), "Europe/Berlin");
 
         orga = user(1L, "orga");
         ride = new Ride();

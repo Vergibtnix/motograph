@@ -56,11 +56,7 @@
         const token = new URLSearchParams(window.location.search).get("t");
         const map = L.map("share-map", { zoomControl: false }).setView([47.4, 11.3], 8);
         L.control.zoom({ position: "topright" }).addTo(map);
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            crossOrigin: true,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
-        }).addTo(map);
+        window.motoBasemap(map, { control: false });
 
         if (!token) {
             showError("Der Link ist unvollständig.");
